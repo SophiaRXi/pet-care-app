@@ -24,8 +24,11 @@ export const MOCK_PETS: Pet[] = [
     dailyCalorieTarget: 1400,
     bowlSizeCups: 2,
     defaultServingCups: 2,
-    defaultMealType: 'breakfast',
     defaultServingCalories: 700,
+    savedTreats: [
+      { id: 'treat-preset-1', name: 'Dental chew', calories: 90 },
+      { id: 'treat-preset-2', name: 'Small biscuit', calories: 25 },
+    ],
     createdAt: '2025-01-01T00:00:00Z',
   },
   {
@@ -44,8 +47,8 @@ export const MOCK_PETS: Pet[] = [
     dailyCalorieTarget: 220,
     bowlSizeCups: 0.5,
     defaultServingCups: 0.5,
-    defaultMealType: 'breakfast',
     defaultServingCalories: 110,
+    savedTreats: [],
     createdAt: '2025-01-01T00:00:00Z',
   },
 ];
@@ -174,9 +177,10 @@ export const MOCK_FEEDING_LOGS: FeedingLog[] = [
     id: 'log-1',
     petId: 'pet-1',
     fedAt: todayMorning.toISOString(),
-    mealType: 'breakfast',
+    mealType: 'standard',
     amountCups: 2,
     calories: 700,
+    foodNote: 'Royal Canin',
     createdAt: todayMorning.toISOString(),
   },
   {
@@ -184,8 +188,8 @@ export const MOCK_FEEDING_LOGS: FeedingLog[] = [
     petId: 'pet-1',
     fedAt: new Date().toISOString(),
     mealType: 'treat',
-    calories: 180,
-    notes: '2 dental chews',
+    treatName: 'Dental chew',
+    calories: 90,
     createdAt: new Date().toISOString(),
   },
 ];

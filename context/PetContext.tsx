@@ -11,10 +11,10 @@ import { storageGetItem, storageSetItem } from '@/lib/storage';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import type {
   ActivityLevel,
-  MealType,
   Pet,
   PetSex,
   PetType,
+  SavedTreat,
   WeightUnit,
 } from '@/types';
 
@@ -93,9 +93,26 @@ export type PetFormInput = {
   lastVetVisit?: string;
   notes?: string;
   defaultServingCups?: number;
-  defaultMealType?: MealType;
   defaultServingCalories?: number;
+  savedTreats?: SavedTreat[];
 };
+
+function parseSavedTreats(value: unknown): SavedTreat[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (!item || typeof item !== 'object') return null;
+      const row = item as Record<string, unknown>;
+      const name = typeof row.name === 'string' ? row.name.trim() : '';
+      if (!name) return null;
+      return {
+        id: typeof row.id === 'string' ? row.id : `treat-${Math.random().toString(36).slice(2, 9)}`,
+        name,
+        calories: typeof row.calories === 'number' ? row.calories : undefined,
+      } satisfies SavedTreat;
+    })
+    .filter((t): t is SavedTreat => t != null);
+}
 
 function mapRowToPet(row: Record<string, unknown>): Pet {
   return {
@@ -119,8 +136,8 @@ function mapRowToPet(row: Record<string, unknown>): Pet {
     notes: emptyToUndefined(row.notes as string | null),
     dailyCalorieTarget: (row.daily_calorie_target as number) ?? 200,
     defaultServingCups: (row.default_serving_cups as number | null) ?? undefined,
-    defaultMealType: ((row.default_meal_type as MealType | null) ?? 'breakfast') as MealType,
     defaultServingCalories: (row.default_serving_calories as number | null) ?? undefined,
+    savedTreats: parseSavedTreats(row.saved_treats),
     createdAt: row.created_at as string,
   };
 }
@@ -146,8 +163,8 @@ function inputToDbPayload(input: PetFormInput, dailyCalorieTarget: number) {
     notes: emptyToNull(input.notes),
     daily_calorie_target: dailyCalorieTarget,
     default_serving_cups: input.defaultServingCups ?? null,
-    default_meal_type: input.defaultMealType ?? 'breakfast',
     default_serving_calories: input.defaultServingCalories ?? null,
+    saved_treats: input.savedTreats ?? [],
   };
 }
 
@@ -173,8 +190,8 @@ function buildLocalPet(id: string, input: PetFormInput, dailyCalorieTarget: numb
     notes: emptyToUndefined(input.notes),
     dailyCalorieTarget,
     defaultServingCups: input.defaultServingCups,
-    defaultMealType: input.defaultMealType ?? 'breakfast',
     defaultServingCalories: input.defaultServingCalories,
+    savedTreats: input.savedTreats ?? [],
     createdAt,
   };
 }
@@ -237,6 +254,7 @@ export function PetProvider({ children }: { children: React.ReactNode }) {
                       ...p,
                       sex: p.sex ?? 'unknown',
                       activityLevel: p.activityLevel ?? 'moderate',
+                      savedTreats: Array.isArray(p.savedTreats) ? p.savedTreats : [],
                     }))
                   : []
               );

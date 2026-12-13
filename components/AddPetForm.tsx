@@ -16,8 +16,7 @@ import { BREEDS_BY_TYPE } from '@/constants/breeds';
 import { Colors } from '@/constants/theme';
 import type { PetFormInput } from '@/context/PetContext';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import type { ActivityLevel, MealType, Pet, PetSex, PetType, WeightUnit } from '@/types';
-import { MEAL_TYPES } from '@/types';
+import type { ActivityLevel, Pet, PetSex, PetType, WeightUnit } from '@/types';
 
 interface AddPetFormProps {
   initialPet?: Pet;
@@ -54,11 +53,6 @@ const NEUTERED_OPTIONS: { value: string; label: string }[] = [
   { value: 'yes', label: 'Yes' },
   { value: 'no', label: 'No' },
 ];
-
-const MEAL_OPTIONS = MEAL_TYPES.map((m) => ({
-  value: m,
-  label: m.charAt(0).toUpperCase() + m.slice(1),
-}));
 
 function resolveBreedState(pet: Pet | undefined, species: PetType) {
   if (!pet) return { breed: BREEDS_BY_TYPE[species][0] ?? 'Mixed', customBreed: '' };
@@ -114,9 +108,6 @@ export function AddPetForm({
   const [notes, setNotes] = useState(initialPet?.notes ?? '');
   const [defaultServingCups, setDefaultServingCups] = useState(
     initialPet?.defaultServingCups != null ? String(initialPet.defaultServingCups) : ''
-  );
-  const [defaultMealType, setDefaultMealType] = useState<MealType>(
-    initialPet?.defaultMealType ?? 'breakfast'
   );
   const [defaultServingCalories, setDefaultServingCalories] = useState(
     initialPet?.defaultServingCalories != null ? String(initialPet.defaultServingCalories) : ''
@@ -212,8 +203,8 @@ export function AddPetForm({
         lastVetVisit: visit || undefined,
         notes: notes.trim() || undefined,
         defaultServingCups: servingCups,
-        defaultMealType,
         defaultServingCalories: servingCals,
+        savedTreats: initialPet?.savedTreats ?? [],
       });
     } finally {
       setSaving(false);
@@ -321,24 +312,14 @@ export function AddPetForm({
         </View>
 
         <ThemedText type="subtitle" style={styles.sectionHeading}>
-          Standard serving
+          Standard meal
         </ThemedText>
         <ThemedText style={styles.sectionHint}>
-          Used for one-tap feeding — set the usual meal you give.
+          One usual portion for quick one-tap logging (no separate breakfast/dinner sizes).
         </ThemedText>
 
         <ThemedText type="subtitle" style={styles.label}>
-          Usual meal
-        </ThemedText>
-        <Dropdown
-          options={MEAL_OPTIONS}
-          value={defaultMealType}
-          onSelect={(v) => setDefaultMealType(v as MealType)}
-          placeholder="Meal type"
-        />
-
-        <ThemedText type="subtitle" style={styles.label}>
-          Amount (cups)
+          Portion (cups)
         </ThemedText>
         <TextInput
           style={fieldStyle}
@@ -350,7 +331,7 @@ export function AddPetForm({
         />
 
         <ThemedText type="subtitle" style={styles.label}>
-          Calories for that serving <ThemedText style={styles.optional}>(optional)</ThemedText>
+          Calories <ThemedText style={styles.optional}>(optional)</ThemedText>
         </ThemedText>
         <TextInput
           style={fieldStyle}

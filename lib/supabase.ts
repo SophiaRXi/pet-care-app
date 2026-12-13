@@ -6,18 +6,37 @@ import 'react-native-url-polyfill/auto';
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
 const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
 
-export const isSupabaseConfigured =
-  Boolean(supabaseUrl) &&
-  Boolean(supabaseAnonKey) &&
-  supabaseUrl.includes('.supabase.co') &&
-  !supabaseUrl.includes('YOUR_PROJECT') &&
-  !supabaseUrl.includes('/rest/') &&
-  !supabaseAnonKey.includes('YOUR_PUBLIC') &&
-  !supabaseAnonKey.includes('PASTE_') &&
-  !supabaseAnonKey.startsWith('http') &&
-  (supabaseAnonKey.startsWith('eyJ') ||
-    supabaseAnonKey.startsWith('sb_publishable_') ||
-    supabaseAnonKey.startsWith('sb_publi'));
+function getSupabaseConfigError(): string | null {
+  if (!supabaseUrl || !supabaseAnonKey) {
+    return 'Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY to your .env file.';
+  }
+  if (!supabaseUrl.includes('.supabase.co') || supabaseUrl.includes('/rest/')) {
+    return 'EXPO_PUBLIC_SUPABASE_URL should look like https://YOUR_PROJECT.supabase.co (no /rest/v1).';
+  }
+  if (supabaseAnonKey.startsWith('sb_secret_') || supabaseAnonKey.startsWith('sb_service')) {
+    return 'You pasted a secret key. Use the publishable/anon key instead (starts with sb_publishable_ or eyJ). Never put secret keys in the app.';
+  }
+  if (
+    supabaseAnonKey.startsWith('http') ||
+    supabaseAnonKey.includes('YOUR_PUBLIC') ||
+    supabaseAnonKey.includes('PASTE_')
+  ) {
+    return 'EXPO_PUBLIC_SUPABASE_ANON_KEY looks invalid. Paste the anon or publishable key from Supabase → Project Settings → API Keys.';
+  }
+  if (
+    !(
+      supabaseAnonKey.startsWith('eyJ') ||
+      supabaseAnonKey.startsWith('sb_publishable_') ||
+      supabaseAnonKey.startsWith('sb_publi')
+    )
+  ) {
+    return 'EXPO_PUBLIC_SUPABASE_ANON_KEY must be the anon/publishable key (starts with eyJ or sb_publishable_).';
+  }
+  return null;
+}
+
+export const supabaseConfigError = getSupabaseConfigError();
+export const isSupabaseConfigured = supabaseConfigError == null;
 
 const memoryStore = new Map<string, string>();
 

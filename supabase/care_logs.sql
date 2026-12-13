@@ -5,9 +5,11 @@ create table if not exists public.feeding_logs (
   user_id uuid not null references auth.users(id) on delete cascade,
   pet_id uuid not null references public.pets(id) on delete cascade,
   fed_at timestamptz not null default now(),
-  meal_type text not null default 'other',
+  meal_type text not null default 'custom',
   amount_cups numeric,
   calories integer,
+  food_note text,
+  treat_name text,
   notes text,
   created_at timestamptz not null default now()
 );

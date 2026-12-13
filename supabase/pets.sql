@@ -23,8 +23,8 @@ create table if not exists public.pets (
   notes text,
   daily_calorie_target integer not null default 200,
   default_serving_cups numeric,
-  default_meal_type text default 'breakfast',
   default_serving_calories integer,
+  saved_treats jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now()
 );
 

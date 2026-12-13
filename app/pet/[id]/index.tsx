@@ -57,13 +57,21 @@ function hasHealthDetails(pet: Pet) {
 }
 
 export default function PetInfoScreen() {
-  const { pet, removePet } = useCurrentPet();
+  const { pet, removePet, isLoading } = useCurrentPet();
   const { todayCaloriesForPet, feedingsForPet, vetVisitsForPet, addFeeding } = useCareLogs();
   const colorScheme = useColorScheme();
   const tint = Colors[colorScheme ?? 'light'].tint;
   const isDark = (colorScheme ?? 'light') === 'dark';
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickDone, setQuickDone] = useState(false);
+
+  if (isLoading && !pet) {
+    return (
+      <ThemedView style={styles.centered}>
+        <ThemedText>Loading...</ThemedText>
+      </ThemedView>
+    );
+  }
 
   if (!pet) {
     return (
@@ -102,14 +110,14 @@ export default function PetInfoScreen() {
 
   const quickFeed = async () => {
     if (!hasStandard) {
-      router.push(`/edit-pet/${pet.id}` as Href);
+      router.push(`/pet/${pet.id}/feedings` as Href);
       return;
     }
     setQuickBusy(true);
     try {
       await addFeeding({
         petId: pet.id,
-        mealType: pet.defaultMealType ?? 'breakfast',
+        mealType: 'standard',
         amountCups: pet.defaultServingCups,
         calories: standardCals,
       });
@@ -143,14 +151,11 @@ export default function PetInfoScreen() {
           {quickDone
             ? 'Logged!'
             : hasStandard
-              ? `Fed ${pet.name} · ${pet.defaultServingCups} cups`
-              : 'Set standard serving'}
+              ? `Standard meal · ${pet.defaultServingCups} cups`
+              : 'Set standard meal'}
         </ThemedText>
-        {hasStandard && !quickDone ? (
-          <ThemedText style={styles.quickFeedSub}>
-            {(pet.defaultMealType ?? 'breakfast').replace(/^./, (c) => c.toUpperCase())}
-            {standardCals != null ? ` · ~${standardCals} kcal` : ''}
-          </ThemedText>
+        {hasStandard && !quickDone && standardCals != null ? (
+          <ThemedText style={styles.quickFeedSub}>~{standardCals} kcal</ThemedText>
         ) : null}
       </Pressable>
 
@@ -228,10 +233,10 @@ export default function PetInfoScreen() {
             <HealthRow label="Last vet visit" value={formatVisit(pet.lastVetVisit) ?? undefined} />
             <HealthRow label="Notes" value={pet.notes} />
             <HealthRow
-              label="Standard serving"
+              label="Standard meal"
               value={
                 hasStandard
-                  ? `${pet.defaultServingCups} cups (${pet.defaultMealType ?? 'breakfast'})${
+                  ? `${pet.defaultServingCups} cups${
                       standardCals != null ? ` · ${standardCals} kcal` : ''
                     }`
                   : undefined

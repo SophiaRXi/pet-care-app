@@ -35,7 +35,7 @@ export default function PetVetScreen() {
   const colorScheme = useColorScheme();
   const tint = Colors[colorScheme ?? 'light'].tint;
   const isDark = (colorScheme ?? 'light') === 'dark';
-  const { pet } = useCurrentPet();
+  const { pet, isLoading } = useCurrentPet();
   const { vetVisits, addVetVisit, removeVetVisit } = useCareLogs();
 
   const [visitDate, setVisitDate] = useState(todayIsoDate());
@@ -76,6 +76,14 @@ export default function PetVetScreen() {
     }
     Alert.alert(title, message);
   };
+
+  if (isLoading && !pet) {
+    return (
+      <ThemedView style={styles.centered}>
+        <ThemedText>Loading...</ThemedText>
+      </ThemedView>
+    );
+  }
 
   if (!pet) {
     return (

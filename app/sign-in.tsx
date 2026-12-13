@@ -7,6 +7,7 @@ import { ThemedView } from '@/components/themed-view';
 import { Colors } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { supabaseConfigError } from '@/lib/supabase';
 
 export default function SignInScreen() {
   const colorScheme = useColorScheme();
@@ -43,8 +44,9 @@ export default function SignInScreen() {
           <ThemedView style={styles.warning}>
             <ThemedText style={styles.warningTitle}>Setup needed</ThemedText>
             <ThemedText style={styles.warningBody}>
-              Add your Supabase URL and anon key to a `.env` file, then enable Google in Supabase
-              Auth. You can still continue without signing in for now.
+              {supabaseConfigError ??
+                'Add your Supabase URL and anon key to a `.env` file, then enable Google in Supabase Auth.'}{' '}
+              You can still continue without signing in for now.
             </ThemedText>
           </ThemedView>
         )}

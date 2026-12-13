@@ -14,15 +14,15 @@ export type PetSex = 'male' | 'female' | 'unknown';
 
 export type ActivityLevel = 'low' | 'moderate' | 'high' | 'very_high';
 
-export const MEAL_TYPES = [
-  'breakfast',
-  'lunch',
-  'dinner',
-  'snack',
-  'treat',
-  'other',
-] as const;
+export const MEAL_TYPES = ['standard', 'treat', 'custom'] as const;
 export type MealType = (typeof MEAL_TYPES)[number];
+
+export interface SavedTreat {
+  id: string;
+  name: string;
+  /** Calories per treat / serving of this treat */
+  calories?: number;
+}
 
 export interface Pet {
   id: string;
@@ -54,11 +54,12 @@ export interface Pet {
   /** Daily recommended calories (kcal) */
   dailyCalorieTarget: number;
   bowlSizeCups?: number;
-  /** Usual meal size for one-tap logging */
+  /** Usual meal size for one-tap “standard meal” logging */
   defaultServingCups?: number;
-  defaultMealType?: MealType;
-  /** Optional calorie override for the standard serving */
+  /** Optional calorie override for the standard meal */
   defaultServingCalories?: number;
+  /** Saved treat sizes available in the feedings dropdown */
+  savedTreats: SavedTreat[];
   createdAt: string;
 }
 
@@ -85,6 +86,10 @@ export interface FeedingLog {
   mealType: MealType;
   amountCups?: number;
   calories?: number;
+  /** Specific food given (brand/recipe/etc.) */
+  foodNote?: string;
+  /** Saved treat name when logging a treat */
+  treatName?: string;
   notes?: string;
   createdAt: string;
 }
@@ -123,4 +128,19 @@ export interface WeeklyBudget {
   treatCost: number;
   careCost: number;
   total: number;
+}
+
+/** Large one-off costs (vet surgery, crate…) vs small recurring (food top-ups, treats…) */
+export type ExpenseCategory = 'large' | 'daily';
+
+export interface Expense {
+  id: string;
+  petId: string;
+  category: ExpenseCategory;
+  title: string;
+  amount: number;
+  /** Local calendar day YYYY-MM-DD */
+  expenseDate: string;
+  notes?: string;
+  createdAt: string;
 }
