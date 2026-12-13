@@ -1,0 +1,191 @@
+/**
+ * Mock data for Pet Care App
+ * Replace with real data from Supabase/API when your friend provides it
+ */
+
+import type { Pet, PetFoodBrand, CareReminder, FeedingLog } from '@/types';
+
+export const MOCK_PETS: Pet[] = [
+  {
+    id: 'pet-1',
+    name: 'Buddy',
+    species: 'dog',
+    breed: 'Golden Retriever',
+    weight: 65,
+    weightUnit: 'lbs',
+    ageYears: 3,
+    sex: 'male',
+    isNeutered: true,
+    size: 'large',
+    activityLevel: 'moderate',
+    allergies: 'Chicken',
+    medicalConditions: undefined,
+    medications: 'Monthly heartworm preventive',
+    dailyCalorieTarget: 1400,
+    bowlSizeCups: 2,
+    defaultServingCups: 2,
+    defaultMealType: 'breakfast',
+    defaultServingCalories: 700,
+    createdAt: '2025-01-01T00:00:00Z',
+  },
+  {
+    id: 'pet-2',
+    name: 'Whiskers',
+    species: 'cat',
+    breed: 'Domestic Shorthair',
+    weight: 12,
+    weightUnit: 'lbs',
+    ageYears: 5,
+    sex: 'female',
+    isNeutered: true,
+    size: 'medium',
+    activityLevel: 'low',
+    medicalConditions: 'Mild dental tartar',
+    dailyCalorieTarget: 220,
+    bowlSizeCups: 0.5,
+    defaultServingCups: 0.5,
+    defaultMealType: 'breakfast',
+    defaultServingCalories: 110,
+    createdAt: '2025-01-01T00:00:00Z',
+  },
+];
+
+export const MOCK_BRANDS: PetFoodBrand[] = [
+  {
+    id: 'brand-1',
+    name: 'Royal Canin',
+    type: 'dry',
+    caloriesPerCup: 350,
+    rating: 'recommended',
+    ratingNote: 'Vet-formulated, quality ingredients',
+    pricePerUnit: 65,
+    unitSize: '15 lb bag',
+  },
+  {
+    id: 'brand-2',
+    name: 'Blue Buffalo',
+    type: 'dry',
+    caloriesPerCup: 380,
+    rating: 'good',
+    ratingNote: 'Natural ingredients, no by-products',
+    pricePerUnit: 55,
+    unitSize: '15 lb bag',
+  },
+  {
+    id: 'brand-3',
+    name: 'Purina Pro Plan',
+    type: 'dry',
+    caloriesPerCup: 400,
+    rating: 'good',
+    pricePerUnit: 50,
+    unitSize: '16 lb bag',
+  },
+  {
+    id: 'brand-4',
+    name: 'Generic Store Brand',
+    type: 'dry',
+    caloriesPerCup: 320,
+    rating: 'caution',
+    ratingNote: 'Contains corn fillers, lower protein',
+    pricePerUnit: 25,
+    unitSize: '20 lb bag',
+  },
+  {
+    id: 'brand-5',
+    name: 'Ol\' Roy',
+    type: 'dry',
+    caloriesPerCup: 300,
+    rating: 'avoid',
+    ratingNote: 'Multiple recalls, low-quality ingredients',
+    pricePerUnit: 20,
+    unitSize: '50 lb bag',
+  },
+  {
+    id: 'treat-1',
+    name: 'Greenies',
+    type: 'treat',
+    caloriesPerTreat: 90,
+    rating: 'recommended',
+    ratingNote: 'Dental health benefits',
+    pricePerUnit: 25,
+    unitSize: '36 count',
+  },
+  {
+    id: 'treat-2',
+    name: 'Milk-Bone',
+    type: 'treat',
+    caloriesPerTreat: 25,
+    rating: 'good',
+    pricePerUnit: 8,
+    unitSize: '25 count',
+  },
+  {
+    id: 'treat-3',
+    name: 'Bacon Bits (Generic)',
+    type: 'treat',
+    caloriesPerTreat: 15,
+    rating: 'caution',
+    ratingNote: 'High sodium, artificial flavors',
+    pricePerUnit: 5,
+    unitSize: '8 oz',
+  },
+];
+
+export const MOCK_REMINDERS: CareReminder[] = [
+  {
+    id: 'rem-1',
+    petId: 'pet-1',
+    type: 'brushing',
+    title: 'Brush Buddy',
+    frequency: 'weekly',
+    dayOfWeek: 0, // Sunday
+    lastCompleted: '2025-02-23',
+    nextDue: '2025-03-02',
+    enabled: true,
+  },
+  {
+    id: 'rem-2',
+    petId: 'pet-1',
+    type: 'bathing',
+    title: 'Bath for Buddy',
+    frequency: 'biweekly',
+    lastCompleted: '2025-02-15',
+    nextDue: '2025-03-01',
+    enabled: true,
+  },
+  {
+    id: 'rem-3',
+    petId: 'pet-2',
+    type: 'brushing',
+    title: 'Brush Whiskers',
+    frequency: 'weekly',
+    dayOfWeek: 3,
+    lastCompleted: '2025-02-26',
+    nextDue: '2025-03-05',
+    enabled: true,
+  },
+];
+
+const todayMorning = new Date();
+todayMorning.setHours(8, 0, 0, 0);
+
+export const MOCK_FEEDING_LOGS: FeedingLog[] = [
+  {
+    id: 'log-1',
+    petId: 'pet-1',
+    fedAt: todayMorning.toISOString(),
+    mealType: 'breakfast',
+    amountCups: 2,
+    calories: 700,
+    createdAt: todayMorning.toISOString(),
+  },
+  {
+    id: 'log-2',
+    petId: 'pet-1',
+    fedAt: new Date().toISOString(),
+    mealType: 'treat',
+    calories: 180,
+    notes: '2 dental chews',
+    createdAt: new Date().toISOString(),
+  },
+];

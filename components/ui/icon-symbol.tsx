@@ -3,9 +3,8 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { SymbolWeight, SymbolViewProps } from 'expo-symbols';
 import { ComponentProps } from 'react';
-import { OpaqueColorValue, type StyleProp, type TextStyle } from 'react-native';
+import { OpaqueColorValue, StyleSheet, type StyleProp, type TextStyle } from 'react-native';
 
-type IconMapping = Record<SymbolViewProps['name'], ComponentProps<typeof MaterialIcons>['name']>;
 type IconSymbolName = keyof typeof MAPPING;
 
 /**
@@ -13,12 +12,22 @@ type IconSymbolName = keyof typeof MAPPING;
  * - see Material Icons in the [Icons Directory](https://icons.expo.fyi).
  * - see SF Symbols in the [SF Symbols](https://developer.apple.com/sf-symbols/) app.
  */
-const MAPPING = {
+const MAPPING: Partial<Record<string, ComponentProps<typeof MaterialIcons>['name']>> = {
   'house.fill': 'home',
   'paperplane.fill': 'send',
   'chevron.left.forwardslash.chevron.right': 'code',
   'chevron.right': 'chevron-right',
-} as IconMapping;
+  'fork.knife': 'restaurant',
+  'heart.fill': 'favorite',
+  'calendar': 'event',
+  'dollarsign': 'attach-money',
+  'plus': 'add',
+  'info.circle.fill': 'info',
+  'stethoscope': 'medical-services',
+  'lightbulb.fill': 'lightbulb',
+  'trash': 'delete',
+  'chevron.left': 'chevron-left',
+};
 
 /**
  * An icon component that uses native SF Symbols on iOS, and Material Icons on Android and web.
@@ -37,5 +46,6 @@ export function IconSymbol({
   style?: StyleProp<TextStyle>;
   weight?: SymbolWeight;
 }) {
-  return <MaterialIcons color={color} size={size} name={MAPPING[name]} style={style} />;
+  const flatStyle = style ? StyleSheet.flatten(style) : undefined;
+  return <MaterialIcons color={color} size={size} name={MAPPING[name] ?? 'help-outline'} style={flatStyle} />;
 }

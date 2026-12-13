@@ -1,0 +1,70 @@
+diff --git a/node_modules/react-native-web/dist/cjs/modules/setValueForStyles/index.js b/node_modules/react-native-web/dist/cjs/modules/setValueForStyles/index.js
+index 5c5cbee..b5e641a 100644
+--- a/node_modules/react-native-web/dist/cjs/modules/setValueForStyles/index.js
++++ b/node_modules/react-native-web/dist/cjs/modules/setValueForStyles/index.js
+@@ -16,6 +16,16 @@ var _dangerousStyleValue = _interopRequireDefault(require("./dangerousStyleValue
+  * 
+  */
+ 
++function flattenStyle(style) {
++  if (style == null) return {};
++  if (Array.isArray(style)) {
++    return style.reduce(function (acc, s) {
++      return Object.assign(acc, flattenStyle(s));
++    }, {});
++  }
++  return style;
++}
++
+ /**
+  * Sets the value for multiple styles on a node.  If a value is specified as
+  * '' (empty string), the corresponding style property will be unset.
+@@ -24,11 +34,13 @@ var _dangerousStyleValue = _interopRequireDefault(require("./dangerousStyleValue
+  * @param {object} styles
+  */
+ function setValueForStyles(node, styles) {
++  styles = flattenStyle(styles);
+   var style = node.style;
+   for (var styleName in styles) {
+     if (!styles.hasOwnProperty(styleName)) {
+       continue;
+     }
++    if (/^\d+$/.test(styleName)) continue;
+     var isCustomProperty = styleName.indexOf('--') === 0;
+     var styleValue = (0, _dangerousStyleValue.default)(styleName, styles[styleName], isCustomProperty);
+     if (styleName === 'float') {
+diff --git a/node_modules/react-native-web/dist/modules/setValueForStyles/index.js b/node_modules/react-native-web/dist/modules/setValueForStyles/index.js
+index ddd195d..85541c4 100644
+--- a/node_modules/react-native-web/dist/modules/setValueForStyles/index.js
++++ b/node_modules/react-native-web/dist/modules/setValueForStyles/index.js
+@@ -12,6 +12,16 @@
+ 
+ import dangerousStyleValue from './dangerousStyleValue';
+ 
++function flattenStyle(style) {
++  if (style == null) return {};
++  if (Array.isArray(style)) {
++    return style.reduce(function (acc, s) {
++      return Object.assign(acc, flattenStyle(s));
++    }, {});
++  }
++  return style;
++}
++
+ /**
+  * Sets the value for multiple styles on a node.  If a value is specified as
+  * '' (empty string), the corresponding style property will be unset.
+@@ -20,11 +30,13 @@ import dangerousStyleValue from './dangerousStyleValue';
+  * @param {object} styles
+  */
+ function setValueForStyles(node, styles) {
++  styles = flattenStyle(styles);
+   var style = node.style;
+   for (var styleName in styles) {
+     if (!styles.hasOwnProperty(styleName)) {
+       continue;
+     }
++    if (/^\d+$/.test(styleName)) continue;
+     var isCustomProperty = styleName.indexOf('--') === 0;
+     var styleValue = dangerousStyleValue(styleName, styles[styleName], isCustomProperty);
+     if (styleName === 'float') {

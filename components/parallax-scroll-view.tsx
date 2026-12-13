@@ -1,11 +1,5 @@
 import type { PropsWithChildren, ReactElement } from 'react';
-import { StyleSheet } from 'react-native';
-import Animated, {
-  interpolate,
-  useAnimatedRef,
-  useAnimatedStyle,
-  useScrollOffset,
-} from 'react-native-reanimated';
+import { Platform, ScrollView, StyleSheet } from 'react-native';
 
 import { ThemedView } from '@/components/themed-view';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -18,6 +12,10 @@ type Props = PropsWithChildren<{
   headerBackgroundColor: { dark: string; light: string };
 }>;
 
+/**
+ * Web-safe: uses plain ScrollView on web to avoid react-native-reanimated
+ * CSSStyleDeclaration indexed property errors. Native keeps parallax animation.
+ */
 export default function ParallaxScrollView({
   children,
   headerImage,
@@ -25,24 +23,54 @@ export default function ParallaxScrollView({
 }: Props) {
   const backgroundColor = useThemeColor({}, 'background');
   const colorScheme = useColorScheme() ?? 'light';
-  const scrollRef = useAnimatedRef<Animated.ScrollView>();
+  const headerBg = headerBackgroundColor[colorScheme];
+
+  if (Platform.OS === 'web') {
+    return (
+      <ScrollView style={{ backgroundColor, flex: 1 }}>
+        <ThemedView style={[styles.header, { backgroundColor: headerBg, height: HEADER_HEIGHT }]}>
+          {headerImage}
+        </ThemedView>
+        <ThemedView style={styles.content}>{children}</ThemedView>
+      </ScrollView>
+    );
+  }
+
+  return (
+    <ParallaxScrollViewNative
+      children={children}
+      headerImage={headerImage}
+      headerBackgroundColor={headerBackgroundColor}
+    />
+  );
+}
+
+function ParallaxScrollViewNative({
+  children,
+  headerImage,
+  headerBackgroundColor,
+}: Props) {
+  const backgroundColor = useThemeColor({}, 'background');
+  const colorScheme = useColorScheme() ?? 'light';
+  const { default: Animated, interpolate, useAnimatedRef, useAnimatedStyle, useScrollOffset } =
+    require('react-native-reanimated');
+
+  const scrollRef = useAnimatedRef();
   const scrollOffset = useScrollOffset(scrollRef);
-  const headerAnimatedStyle = useAnimatedStyle(() => {
-    return {
-      transform: [
-        {
-          translateY: interpolate(
-            scrollOffset.value,
-            [-HEADER_HEIGHT, 0, HEADER_HEIGHT],
-            [-HEADER_HEIGHT / 2, 0, HEADER_HEIGHT * 0.75]
-          ),
-        },
-        {
-          scale: interpolate(scrollOffset.value, [-HEADER_HEIGHT, 0, HEADER_HEIGHT], [2, 1, 1]),
-        },
-      ],
-    };
-  });
+  const headerAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateY: interpolate(
+          scrollOffset.value,
+          [-HEADER_HEIGHT, 0, HEADER_HEIGHT],
+          [-HEADER_HEIGHT / 2, 0, HEADER_HEIGHT * 0.75]
+        ),
+      },
+      {
+        scale: interpolate(scrollOffset.value, [-HEADER_HEIGHT, 0, HEADER_HEIGHT], [2, 1, 1]),
+      },
+    ],
+  }));
 
   return (
     <Animated.ScrollView
@@ -63,9 +91,6 @@ export default function ParallaxScrollView({
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
   header: {
     height: HEADER_HEIGHT,
     overflow: 'hidden',

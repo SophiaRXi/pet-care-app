@@ -1,6 +1,20 @@
-# Welcome to your Expo app 👋
+# Pet Care App 🐾
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A cross-platform pet care app (iOS, Android, web) built with Expo and React Native. Helps you feed pets responsibly, track nutrition, manage care reminders, and budget for pet costs.
+
+## Features
+
+- **Dashboard** – Overview of your pets with daily calorie progress
+- **Feeding & Nutrition** – How much to feed, calorie tracking, brand ratings (recommended / caution / avoid)
+- **Excess treats warning** – Surfaces unaccounted treats that can lead to overfeeding
+- **Brand suggestions** – Food and treat brands with ratings and notes
+- **Bowl size estimation** – Optional serving estimates based on bowl size
+- **Care reminders** – Brushing and bathing schedules
+- **Weekly budget** – Cost estimates for food, treats, and care supplies
+
+## Data
+
+Mock data lives in `data/mock.ts`. Replace with real data from Supabase or your API when your friend provides feeding amounts, brand info, and calorie data.
 
 ## Get started
 

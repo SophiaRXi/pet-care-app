@@ -1,0 +1,376 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+
+import { useAuth } from '@/context/AuthContext';
+import { storageGetItem, storageSetItem } from '@/lib/storage';
+import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import type { FeedingLog, MealType, VetVisit } from '@/types';
+
+const FEEDINGS_KEY = '@pet-care-app:feeding-logs';
+const VETS_KEY = '@pet-care-app:vet-visits';
+
+function storageKey(base: string, userId: string | null) {
+  return userId ? `${base}:${userId}` : base;
+}
+
+function emptyToNull(value?: string): string | null {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+}
+
+function emptyToUndefined(value?: string | null): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function localId(prefix: string) {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export type AddFeedingInput = {
+  petId: string;
+  fedAt?: string;
+  mealType: MealType;
+  amountCups?: number;
+  calories?: number;
+  notes?: string;
+};
+
+export type AddVetVisitInput = {
+  petId: string;
+  visitDate: string;
+  reason?: string;
+  diagnosis?: string;
+  treatments?: string;
+  nextVisitDate?: string;
+  cost?: number;
+  notes?: string;
+};
+
+function mapFeedingRow(row: Record<string, unknown>): FeedingLog {
+  return {
+    id: row.id as string,
+    petId: row.pet_id as string,
+    fedAt: row.fed_at as string,
+    mealType: (row.meal_type as MealType) ?? 'other',
+    amountCups: (row.amount_cups as number | null) ?? undefined,
+    calories: (row.calories as number | null) ?? undefined,
+    notes: emptyToUndefined(row.notes as string | null),
+    createdAt: row.created_at as string,
+  };
+}
+
+function mapVetRow(row: Record<string, unknown>): VetVisit {
+  return {
+    id: row.id as string,
+    petId: row.pet_id as string,
+    visitDate: row.visit_date as string,
+    reason: emptyToUndefined(row.reason as string | null),
+    diagnosis: emptyToUndefined(row.diagnosis as string | null),
+    treatments: emptyToUndefined(row.treatments as string | null),
+    nextVisitDate: emptyToUndefined(row.next_visit_date as string | null),
+    cost: (row.cost as number | null) ?? undefined,
+    notes: emptyToUndefined(row.notes as string | null),
+    createdAt: row.created_at as string,
+  };
+}
+
+interface CareLogsContextValue {
+  feedings: FeedingLog[];
+  vetVisits: VetVisit[];
+  isLoading: boolean;
+  addFeeding: (input: AddFeedingInput) => Promise<FeedingLog>;
+  removeFeeding: (id: string) => Promise<void>;
+  addVetVisit: (input: AddVetVisitInput) => Promise<VetVisit>;
+  removeVetVisit: (id: string) => Promise<void>;
+  feedingsForPet: (petId: string) => FeedingLog[];
+  todayCaloriesForPet: (petId: string) => number;
+  vetVisitsForPet: (petId: string) => VetVisit[];
+}
+
+const CareLogsContext = createContext<CareLogsContextValue | null>(null);
+
+export function CareLogsProvider({ children }: { children: React.ReactNode }) {
+  const { user, isLoading: authLoading } = useAuth();
+  const [feedings, setFeedings] = useState<FeedingLog[]>([]);
+  const [vetVisits, setVetVisits] = useState<VetVisit[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    if (authLoading) return;
+    let cancelled = false;
+    setIsLoading(true);
+
+    async function load() {
+      try {
+        const feedKey = storageKey(FEEDINGS_KEY, user?.id ?? null);
+        const vetKey = storageKey(VETS_KEY, user?.id ?? null);
+
+        if (user?.id && isSupabaseConfigured) {
+          const [feedRes, vetRes] = await Promise.all([
+            supabase
+              .from('feeding_logs')
+              .select('*')
+              .eq('user_id', user.id)
+              .order('fed_at', { ascending: false }),
+            supabase
+              .from('vet_visits')
+              .select('*')
+              .eq('user_id', user.id)
+              .order('visit_date', { ascending: false }),
+          ]);
+
+          if (!feedRes.error && feedRes.data) {
+            const mapped = feedRes.data.map((r) => mapFeedingRow(r as Record<string, unknown>));
+            if (!cancelled) {
+              setFeedings(mapped);
+              await storageSetItem(feedKey, JSON.stringify(mapped));
+            }
+          } else {
+            const raw = await storageGetItem(feedKey);
+            if (!cancelled && raw) {
+              try {
+                setFeedings(JSON.parse(raw) as FeedingLog[]);
+              } catch {
+                setFeedings([]);
+              }
+            }
+          }
+
+          if (!vetRes.error && vetRes.data) {
+            const mapped = vetRes.data.map((r) => mapVetRow(r as Record<string, unknown>));
+            if (!cancelled) {
+              setVetVisits(mapped);
+              await storageSetItem(vetKey, JSON.stringify(mapped));
+            }
+          } else {
+            const raw = await storageGetItem(vetKey);
+            if (!cancelled && raw) {
+              try {
+                setVetVisits(JSON.parse(raw) as VetVisit[]);
+              } catch {
+                setVetVisits([]);
+              }
+            }
+          }
+          return;
+        }
+
+        const [feedRaw, vetRaw] = await Promise.all([
+          storageGetItem(feedKey),
+          storageGetItem(vetKey),
+        ]);
+        if (!cancelled) {
+          try {
+            setFeedings(feedRaw ? (JSON.parse(feedRaw) as FeedingLog[]) : []);
+          } catch {
+            setFeedings([]);
+          }
+          try {
+            setVetVisits(vetRaw ? (JSON.parse(vetRaw) as VetVisit[]) : []);
+          } catch {
+            setVetVisits([]);
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          setFeedings([]);
+          setVetVisits([]);
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    }
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, authLoading]);
+
+  const persistFeedings = useCallback(
+    async (next: FeedingLog[]) => {
+      setFeedings(next);
+      await storageSetItem(storageKey(FEEDINGS_KEY, user?.id ?? null), JSON.stringify(next));
+    },
+    [user?.id]
+  );
+
+  const persistVets = useCallback(
+    async (next: VetVisit[]) => {
+      setVetVisits(next);
+      await storageSetItem(storageKey(VETS_KEY, user?.id ?? null), JSON.stringify(next));
+    },
+    [user?.id]
+  );
+
+  const addFeeding = useCallback(
+    async (input: AddFeedingInput): Promise<FeedingLog> => {
+      const fedAt = input.fedAt ?? new Date().toISOString();
+      const calories =
+        input.calories ??
+        (input.amountCups != null ? Math.round(input.amountCups * 350) : undefined);
+
+      if (user?.id && isSupabaseConfigured) {
+        const { data, error } = await supabase
+          .from('feeding_logs')
+          .insert({
+            user_id: user.id,
+            pet_id: input.petId,
+            fed_at: fedAt,
+            meal_type: input.mealType,
+            amount_cups: input.amountCups ?? null,
+            calories: calories ?? null,
+            notes: emptyToNull(input.notes),
+          })
+          .select('*')
+          .single();
+
+        if (!error && data) {
+          const log = mapFeedingRow(data as Record<string, unknown>);
+          await persistFeedings([log, ...feedings]);
+          return log;
+        }
+      }
+
+      const log: FeedingLog = {
+        id: localId('feed'),
+        petId: input.petId,
+        fedAt,
+        mealType: input.mealType,
+        amountCups: input.amountCups,
+        calories,
+        notes: emptyToUndefined(input.notes),
+        createdAt: new Date().toISOString(),
+      };
+      await persistFeedings([log, ...feedings]);
+      return log;
+    },
+    [feedings, persistFeedings, user?.id]
+  );
+
+  const removeFeeding = useCallback(
+    async (id: string) => {
+      if (user?.id && isSupabaseConfigured) {
+        await supabase.from('feeding_logs').delete().eq('id', id).eq('user_id', user.id);
+      }
+      await persistFeedings(feedings.filter((f) => f.id !== id));
+    },
+    [feedings, persistFeedings, user?.id]
+  );
+
+  const addVetVisit = useCallback(
+    async (input: AddVetVisitInput): Promise<VetVisit> => {
+      if (user?.id && isSupabaseConfigured) {
+        const { data, error } = await supabase
+          .from('vet_visits')
+          .insert({
+            user_id: user.id,
+            pet_id: input.petId,
+            visit_date: input.visitDate,
+            reason: emptyToNull(input.reason),
+            diagnosis: emptyToNull(input.diagnosis),
+            treatments: emptyToNull(input.treatments),
+            next_visit_date: emptyToNull(input.nextVisitDate),
+            cost: input.cost ?? null,
+            notes: emptyToNull(input.notes),
+          })
+          .select('*')
+          .single();
+
+        if (!error && data) {
+          const visit = mapVetRow(data as Record<string, unknown>);
+          await persistVets([visit, ...vetVisits]);
+          return visit;
+        }
+      }
+
+      const visit: VetVisit = {
+        id: localId('vet'),
+        petId: input.petId,
+        visitDate: input.visitDate,
+        reason: emptyToUndefined(input.reason),
+        diagnosis: emptyToUndefined(input.diagnosis),
+        treatments: emptyToUndefined(input.treatments),
+        nextVisitDate: emptyToUndefined(input.nextVisitDate),
+        cost: input.cost,
+        notes: emptyToUndefined(input.notes),
+        createdAt: new Date().toISOString(),
+      };
+      await persistVets([visit, ...vetVisits]);
+      return visit;
+    },
+    [persistVets, user?.id, vetVisits]
+  );
+
+  const removeVetVisit = useCallback(
+    async (id: string) => {
+      if (user?.id && isSupabaseConfigured) {
+        await supabase.from('vet_visits').delete().eq('id', id).eq('user_id', user.id);
+      }
+      await persistVets(vetVisits.filter((v) => v.id !== id));
+    },
+    [persistVets, user?.id, vetVisits]
+  );
+
+  const feedingsForPet = useCallback(
+    (petId: string) => feedings.filter((f) => f.petId === petId),
+    [feedings]
+  );
+
+  const todayCaloriesForPet = useCallback(
+    (petId: string) => {
+      const today = new Date().toISOString().split('T')[0];
+      return feedings
+        .filter((f) => f.petId === petId && f.fedAt.startsWith(today))
+        .reduce((sum, f) => sum + (f.calories ?? 0), 0);
+    },
+    [feedings]
+  );
+
+  const vetVisitsForPet = useCallback(
+    (petId: string) => vetVisits.filter((v) => v.petId === petId),
+    [vetVisits]
+  );
+
+  const value = useMemo(
+    () => ({
+      feedings,
+      vetVisits,
+      isLoading,
+      addFeeding,
+      removeFeeding,
+      addVetVisit,
+      removeVetVisit,
+      feedingsForPet,
+      todayCaloriesForPet,
+      vetVisitsForPet,
+    }),
+    [
+      feedings,
+      vetVisits,
+      isLoading,
+      addFeeding,
+      removeFeeding,
+      addVetVisit,
+      removeVetVisit,
+      feedingsForPet,
+      todayCaloriesForPet,
+      vetVisitsForPet,
+    ]
+  );
+
+  return <CareLogsContext.Provider value={value}>{children}</CareLogsContext.Provider>;
+}
+
+export function useCareLogs() {
+  const ctx = useContext(CareLogsContext);
+  if (!ctx) throw new Error('useCareLogs must be used within CareLogsProvider');
+  return ctx;
+}
