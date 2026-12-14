@@ -12,6 +12,9 @@ import { localDateIso } from '@/lib/dates';
 import { storageGetItem, storageSetItem } from '@/lib/storage';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import type {
+  ExerciseIntensity,
+  ExerciseLog,
+  ExerciseType,
   Expense,
   ExpenseCategory,
   FeedingLog,
@@ -20,6 +23,7 @@ import type {
 } from '@/types';
 
 const FEEDINGS_KEY = '@pet-care-app:feeding-logs';
+const EXERCISES_KEY = '@pet-care-app:exercise-logs';
 const VETS_KEY = '@pet-care-app:vet-visits';
 const EXPENSES_KEY = '@pet-care-app:expenses';
 
@@ -52,6 +56,15 @@ export type AddFeedingInput = {
   notes?: string;
 };
 
+export type AddExerciseInput = {
+  petId: string;
+  exercisedAt?: string;
+  exerciseType: ExerciseType;
+  durationMinutes: number;
+  intensity: ExerciseIntensity;
+  notes?: string;
+};
+
 export type AddVetVisitInput = {
   petId: string;
   visitDate: string;
@@ -77,6 +90,26 @@ function normalizeMealType(value: unknown): MealType {
   return 'custom';
 }
 
+function normalizeExerciseType(value: unknown): ExerciseType {
+  if (
+    value === 'walk' ||
+    value === 'run' ||
+    value === 'play' ||
+    value === 'hike' ||
+    value === 'swim' ||
+    value === 'training' ||
+    value === 'other'
+  ) {
+    return value;
+  }
+  return 'other';
+}
+
+function normalizeIntensity(value: unknown): ExerciseIntensity {
+  if (value === 'low' || value === 'moderate' || value === 'high') return value;
+  return 'moderate';
+}
+
 function normalizeExpenseCategory(value: unknown): ExpenseCategory {
   return value === 'large' ? 'large' : 'daily';
 }
@@ -91,6 +124,19 @@ function mapFeedingRow(row: Record<string, unknown>): FeedingLog {
     calories: (row.calories as number | null) ?? undefined,
     foodNote: emptyToUndefined(row.food_note as string | null),
     treatName: emptyToUndefined(row.treat_name as string | null),
+    notes: emptyToUndefined(row.notes as string | null),
+    createdAt: row.created_at as string,
+  };
+}
+
+function mapExerciseRow(row: Record<string, unknown>): ExerciseLog {
+  return {
+    id: row.id as string,
+    petId: row.pet_id as string,
+    exercisedAt: row.exercised_at as string,
+    exerciseType: normalizeExerciseType(row.exercise_type),
+    durationMinutes: Number(row.duration_minutes) || 0,
+    intensity: normalizeIntensity(row.intensity),
     notes: emptyToUndefined(row.notes as string | null),
     createdAt: row.created_at as string,
   };
@@ -126,11 +172,14 @@ function mapExpenseRow(row: Record<string, unknown>): Expense {
 
 interface CareLogsContextValue {
   feedings: FeedingLog[];
+  exercises: ExerciseLog[];
   vetVisits: VetVisit[];
   expenses: Expense[];
   isLoading: boolean;
   addFeeding: (input: AddFeedingInput) => Promise<FeedingLog>;
   removeFeeding: (id: string) => Promise<void>;
+  addExercise: (input: AddExerciseInput) => Promise<ExerciseLog>;
+  removeExercise: (id: string) => Promise<void>;
   addVetVisit: (input: AddVetVisitInput) => Promise<VetVisit>;
   removeVetVisit: (id: string) => Promise<void>;
   addExpense: (input: AddExpenseInput) => Promise<Expense>;
@@ -139,6 +188,9 @@ interface CareLogsContextValue {
   feedingsForPetOnDate: (petId: string, dateIso: string) => FeedingLog[];
   caloriesForPetOnDate: (petId: string, dateIso: string) => number;
   todayCaloriesForPet: (petId: string) => number;
+  exercisesForPet: (petId: string) => ExerciseLog[];
+  exercisesForPetOnDate: (petId: string, dateIso: string) => ExerciseLog[];
+  minutesForPetOnDate: (petId: string, dateIso: string) => number;
   vetVisitsForPet: (petId: string) => VetVisit[];
   expensesForPet: (petId: string) => Expense[];
 }
@@ -148,6 +200,7 @@ const CareLogsContext = createContext<CareLogsContextValue | null>(null);
 export function CareLogsProvider({ children }: { children: React.ReactNode }) {
   const { user, isLoading: authLoading } = useAuth();
   const [feedings, setFeedings] = useState<FeedingLog[]>([]);
+  const [exercises, setExercises] = useState<ExerciseLog[]>([]);
   const [vetVisits, setVetVisits] = useState<VetVisit[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -160,16 +213,22 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
     async function load() {
       try {
         const feedKey = storageKey(FEEDINGS_KEY, user?.id ?? null);
+        const exKey = storageKey(EXERCISES_KEY, user?.id ?? null);
         const vetKey = storageKey(VETS_KEY, user?.id ?? null);
         const expKey = storageKey(EXPENSES_KEY, user?.id ?? null);
 
         if (user?.id && isSupabaseConfigured) {
-          const [feedRes, vetRes, expRes] = await Promise.all([
+          const [feedRes, exRes, vetRes, expRes] = await Promise.all([
             supabase
               .from('feeding_logs')
               .select('*')
               .eq('user_id', user.id)
               .order('fed_at', { ascending: false }),
+            supabase
+              .from('exercise_logs')
+              .select('*')
+              .eq('user_id', user.id)
+              .order('exercised_at', { ascending: false }),
             supabase
               .from('vet_visits')
               .select('*')
@@ -195,6 +254,23 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
                 setFeedings(JSON.parse(raw) as FeedingLog[]);
               } catch {
                 setFeedings([]);
+              }
+            }
+          }
+
+          if (!exRes.error && exRes.data) {
+            const mapped = exRes.data.map((r) => mapExerciseRow(r as Record<string, unknown>));
+            if (!cancelled) {
+              setExercises(mapped);
+              await storageSetItem(exKey, JSON.stringify(mapped));
+            }
+          } else {
+            const raw = await storageGetItem(exKey);
+            if (!cancelled && raw) {
+              try {
+                setExercises(JSON.parse(raw) as ExerciseLog[]);
+              } catch {
+                setExercises([]);
               }
             }
           }
@@ -235,8 +311,9 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        const [feedRaw, vetRaw, expRaw] = await Promise.all([
+        const [feedRaw, exRaw, vetRaw, expRaw] = await Promise.all([
           storageGetItem(feedKey),
+          storageGetItem(exKey),
           storageGetItem(vetKey),
           storageGetItem(expKey),
         ]);
@@ -245,6 +322,11 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
             setFeedings(feedRaw ? (JSON.parse(feedRaw) as FeedingLog[]) : []);
           } catch {
             setFeedings([]);
+          }
+          try {
+            setExercises(exRaw ? (JSON.parse(exRaw) as ExerciseLog[]) : []);
+          } catch {
+            setExercises([]);
           }
           try {
             setVetVisits(vetRaw ? (JSON.parse(vetRaw) as VetVisit[]) : []);
@@ -260,6 +342,7 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
       } catch {
         if (!cancelled) {
           setFeedings([]);
+          setExercises([]);
           setVetVisits([]);
           setExpenses([]);
         }
@@ -278,6 +361,14 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
     async (next: FeedingLog[]) => {
       setFeedings(next);
       await storageSetItem(storageKey(FEEDINGS_KEY, user?.id ?? null), JSON.stringify(next));
+    },
+    [user?.id]
+  );
+
+  const persistExercises = useCallback(
+    async (next: ExerciseLog[]) => {
+      setExercises(next);
+      await storageSetItem(storageKey(EXERCISES_KEY, user?.id ?? null), JSON.stringify(next));
     },
     [user?.id]
   );
@@ -355,6 +446,59 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
       await persistFeedings(feedings.filter((f) => f.id !== id));
     },
     [feedings, persistFeedings, user?.id]
+  );
+
+  const addExercise = useCallback(
+    async (input: AddExerciseInput): Promise<ExerciseLog> => {
+      const exercisedAt = input.exercisedAt ?? new Date().toISOString();
+      const durationMinutes = Math.max(1, Math.round(input.durationMinutes));
+
+      if (user?.id && isSupabaseConfigured) {
+        const { data, error } = await supabase
+          .from('exercise_logs')
+          .insert({
+            user_id: user.id,
+            pet_id: input.petId,
+            exercised_at: exercisedAt,
+            exercise_type: input.exerciseType,
+            duration_minutes: durationMinutes,
+            intensity: input.intensity,
+            notes: emptyToNull(input.notes),
+          })
+          .select('*')
+          .single();
+
+        if (!error && data) {
+          const log = mapExerciseRow(data as Record<string, unknown>);
+          await persistExercises([log, ...exercises]);
+          return log;
+        }
+      }
+
+      const log: ExerciseLog = {
+        id: localId('ex'),
+        petId: input.petId,
+        exercisedAt,
+        exerciseType: input.exerciseType,
+        durationMinutes,
+        intensity: input.intensity,
+        notes: emptyToUndefined(input.notes),
+        createdAt: new Date().toISOString(),
+      };
+      await persistExercises([log, ...exercises]);
+      return log;
+    },
+    [exercises, persistExercises, user?.id]
+  );
+
+  const removeExercise = useCallback(
+    async (id: string) => {
+      if (user?.id && isSupabaseConfigured) {
+        await supabase.from('exercise_logs').delete().eq('id', id).eq('user_id', user.id);
+      }
+      await persistExercises(exercises.filter((e) => e.id !== id));
+    },
+    [exercises, persistExercises, user?.id]
   );
 
   const addVetVisit = useCallback(
@@ -485,6 +629,25 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
     [caloriesForPetOnDate]
   );
 
+  const exercisesForPet = useCallback(
+    (petId: string) => exercises.filter((e) => e.petId === petId),
+    [exercises]
+  );
+
+  const exercisesForPetOnDate = useCallback(
+    (petId: string, dateIso: string) =>
+      exercises
+        .filter((e) => e.petId === petId && localDateIso(new Date(e.exercisedAt)) === dateIso)
+        .sort((a, b) => b.exercisedAt.localeCompare(a.exercisedAt)),
+    [exercises]
+  );
+
+  const minutesForPetOnDate = useCallback(
+    (petId: string, dateIso: string) =>
+      exercisesForPetOnDate(petId, dateIso).reduce((sum, e) => sum + (e.durationMinutes ?? 0), 0),
+    [exercisesForPetOnDate]
+  );
+
   const vetVisitsForPet = useCallback(
     (petId: string) => vetVisits.filter((v) => v.petId === petId),
     [vetVisits]
@@ -498,11 +661,14 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo(
     () => ({
       feedings,
+      exercises,
       vetVisits,
       expenses,
       isLoading,
       addFeeding,
       removeFeeding,
+      addExercise,
+      removeExercise,
       addVetVisit,
       removeVetVisit,
       addExpense,
@@ -511,16 +677,22 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
       feedingsForPetOnDate,
       caloriesForPetOnDate,
       todayCaloriesForPet,
+      exercisesForPet,
+      exercisesForPetOnDate,
+      minutesForPetOnDate,
       vetVisitsForPet,
       expensesForPet,
     }),
     [
       feedings,
+      exercises,
       vetVisits,
       expenses,
       isLoading,
       addFeeding,
       removeFeeding,
+      addExercise,
+      removeExercise,
       addVetVisit,
       removeVetVisit,
       addExpense,
@@ -529,6 +701,9 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
       feedingsForPetOnDate,
       caloriesForPetOnDate,
       todayCaloriesForPet,
+      exercisesForPet,
+      exercisesForPetOnDate,
+      minutesForPetOnDate,
       vetVisitsForPet,
       expensesForPet,
     ]

@@ -214,10 +214,11 @@ export function AddPetForm({
   const canSubmit =
     name.trim().length > 0 && (displayBreed.length > 0 || !isCustomBreed) && !saving;
 
-  const inputBg = isDark ? '#252628' : '#f8f9fa';
-  const inputBorder = isDark ? '#3d3d3d' : '#ccc';
-  const inputColor = isDark ? '#ECEDEE' : '#11181C';
-  const placeholderColor = isDark ? '#9BA1A6' : '#687076';
+  const palette = Colors[colorScheme ?? 'light'];
+  const inputBg = palette.input;
+  const inputBorder = palette.cardBorder;
+  const inputColor = palette.text;
+  const placeholderColor = palette.textSecondary;
 
   const fieldStyle = [
     styles.input,

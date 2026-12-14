@@ -88,6 +88,9 @@ export function FeedingMonthCalendar({
   caloriesByDate,
   loggedDates,
   dailyTarget,
+  valueUnit = 'kcal',
+  legendNote,
+  legendItems,
 }: {
   selectedDate: string;
   onSelectDate: (dateIso: string) => void;
@@ -95,6 +98,10 @@ export function FeedingMonthCalendar({
   caloriesByDate: Record<string, number>;
   loggedDates: Set<string>;
   dailyTarget: number;
+  /** Unit shown in selected-day hint (e.g. kcal, min) */
+  valueUnit?: string;
+  legendNote?: string;
+  legendItems?: readonly { key: FeedingRating; label: string }[];
 }) {
   const colorScheme = useColorScheme();
   const tint = Colors[colorScheme ?? 'light'].tint;
@@ -274,14 +281,15 @@ export function FeedingMonthCalendar({
 
       <View style={styles.legend}>
         {(
-          [
-            ['under', 'Under'],
-            ['okay', 'Okay'],
-            ['good', 'Good'],
-            ['over', 'Over'],
-            ['over_severe', 'Very over'],
-          ] as const
-        ).map(([key, label]) => (
+          legendItems ??
+          ([
+            { key: 'under', label: 'Under' },
+            { key: 'okay', label: 'Okay' },
+            { key: 'good', label: 'Good' },
+            { key: 'over', label: 'Over' },
+            { key: 'over_severe', label: 'Very over' },
+          ] as const)
+        ).map(({ key, label }) => (
           <View key={key} style={styles.legendItem}>
             <View
               style={[
@@ -294,9 +302,10 @@ export function FeedingMonthCalendar({
         ))}
       </View>
       <ThemedText style={styles.legendNote}>
-        Circle color vs daily target
-        {dailyTarget > 0 ? ` (${dailyTarget} kcal)` : ''}. Purple darkens as intake goes further
-        over.
+        {legendNote ??
+          `Circle color vs daily target${
+            dailyTarget > 0 ? ` (${dailyTarget} ${valueUnit})` : ''
+          }. Purple darkens as the day goes further over.`}
       </ThemedText>
 
       <View style={styles.footer}>
@@ -325,7 +334,7 @@ export function FeedingMonthCalendar({
       {loggedDates.has(selectedDate) ? (
         <ThemedText style={styles.selectedHint}>
           Selected: {FEEDING_RATING_LABELS[ratingFor(selectedDate)]} (
-          {caloriesByDate[selectedDate] ?? 0} kcal)
+          {caloriesByDate[selectedDate] ?? 0} {valueUnit})
         </ThemedText>
       ) : null}
     </View>

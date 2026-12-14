@@ -1,21 +1,21 @@
-import { useEffect, useState } from 'react';
-import { useColorScheme as useRNColorScheme } from 'react-native';
+import { useContext, useEffect, useState } from 'react';
+import { useColorScheme as useSystemColorScheme } from 'react-native';
+
+import { ThemeContext } from '@/context/ThemeContextInternal';
 
 /**
- * To support static rendering, this value needs to be re-calculated on the client side for web
+ * Web needs a client hydration pass so SSR/static render stays stable.
  */
-export function useColorScheme() {
+export function useColorScheme(): 'light' | 'dark' {
+  const ctx = useContext(ThemeContext);
+  const system = useSystemColorScheme();
   const [hasHydrated, setHasHydrated] = useState(false);
 
   useEffect(() => {
     setHasHydrated(true);
   }, []);
 
-  const colorScheme = useRNColorScheme();
-
-  if (hasHydrated) {
-    return colorScheme;
-  }
-
-  return 'light';
+  if (ctx) return ctx.colorScheme;
+  if (!hasHydrated) return 'light';
+  return system === 'dark' ? 'dark' : 'light';
 }

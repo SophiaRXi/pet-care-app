@@ -27,6 +27,12 @@ const MAPPING: Partial<Record<string, ComponentProps<typeof MaterialIcons>['name
   'lightbulb.fill': 'lightbulb',
   'trash': 'delete',
   'chevron.left': 'chevron-left',
+  'moon.fill': 'dark-mode',
+  'sun.max.fill': 'light-mode',
+  'person.fill': 'person',
+  'pawprint.fill': 'pets',
+  'ellipsis': 'more-horiz',
+  'figure.walk': 'directions-walk',
 };
 
 /**

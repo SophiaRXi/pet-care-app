@@ -1,294 +1,631 @@
 import { Href, Link, router } from 'expo-router';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { useCallback, useState } from 'react';
+import {
+  Alert,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AddPetForm } from '@/components/AddPetForm';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
+import { AppHeader } from '@/components/AppHeader';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { Colors } from '@/constants/theme';
-import { useAuth } from '@/context/AuthContext';
+import { Colors, Fonts } from '@/constants/theme';
 import { useCareLogs } from '@/context/CareLogsContext';
 import { usePets } from '@/context/PetContext';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import type { Pet } from '@/types';
+
+function standardMealFor(pet: Pet) {
+  const hasStandard = pet.defaultServingCups != null && pet.defaultServingCups > 0;
+  const calories =
+    pet.defaultServingCalories ??
+    (pet.defaultServingCups != null ? Math.round(pet.defaultServingCups * 350) : undefined);
+  return { hasStandard, cups: pet.defaultServingCups, calories };
+}
+
+function notify(title: string, message: string) {
+  if (Platform.OS === 'web') {
+    window.alert(`${title}\n\n${message}`);
+    return;
+  }
+  Alert.alert(title, message);
+}
 
 function PetCard({
-  id,
-  name,
-  species,
-  breed,
-  weight,
-  weightUnit,
+  pet,
   todayCalories,
-  calorieTarget,
+  onFeed,
+  onDelete,
+  feeding,
 }: {
-  id: string;
-  name: string;
-  species: string;
-  breed: string;
-  weight?: number;
-  weightUnit: string;
+  pet: Pet;
   todayCalories: number;
-  calorieTarget: number;
+  onFeed: () => void;
+  onDelete: () => void;
+  feeding: boolean;
 }) {
-  const colorScheme = useColorScheme();
-  const tint = Colors[colorScheme ?? 'light'].tint;
-  const borderColor =
-    (colorScheme ?? 'light') === 'dark' ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.15)';
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme];
+  const { hasStandard } = standardMealFor(pet);
+  const progress =
+    pet.dailyCalorieTarget > 0
+      ? Math.min(1, todayCalories / pet.dailyCalorieTarget)
+      : todayCalories > 0
+        ? 1
+        : 0;
+  const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <Link href={`/pet/${id}` as Href}>
-      <ThemedView style={[styles.petCard, { borderColor }]}>
-        <View style={styles.petCardHeader}>
-          <IconSymbol name="info.circle.fill" size={28} color={tint} />
-          <View style={styles.petInfo}>
-            <ThemedText type="subtitle" style={styles.petName}>
-              {name}
+    <View
+      style={[
+        styles.petCard,
+        {
+          backgroundColor: colors.card,
+          borderColor: colors.cardBorder,
+        },
+      ]}>
+      <Pressable
+        onPress={() => router.push(`/pet/${pet.id}` as Href)}
+        style={styles.petMain}
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${pet.name}`}>
+        <View style={[styles.petAvatar, { backgroundColor: colors.tintSoft }]}>
+          <IconSymbol name="pawprint.fill" size={22} color={colors.tint} />
+        </View>
+        <View style={styles.petInfo}>
+          <View style={styles.nameRow}>
+            <ThemedText type="defaultSemiBold" style={styles.petName} numberOfLines={1}>
+              {pet.name}
             </ThemedText>
-            <ThemedText style={styles.petMeta}>
-              {species} • {breed}
-              {weight != null && ` • ${weight} ${weightUnit}`}
-            </ThemedText>
-            <ThemedText style={styles.petFeed}>
-              Today: {todayCalories}
-              {calorieTarget > 0 ? ` / ${calorieTarget}` : ''} kcal
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation?.();
+                onFeed();
+              }}
+              disabled={feeding}
+              style={({ pressed }) => [
+                styles.feedChip,
+                {
+                  backgroundColor: colors.tint,
+                  opacity: feeding ? 0.65 : pressed ? 0.85 : 1,
+                },
+              ]}>
+              <ThemedText style={styles.feedChipText}>
+                {feeding ? '…' : hasStandard ? 'Feed' : 'Set meal'}
+              </ThemedText>
+            </Pressable>
+          </View>
+          <ThemedText style={[styles.petMeta, { color: colors.textSecondary }]}>
+            {pet.species} · {pet.breed}
+            {pet.weight != null ? ` · ${pet.weight} ${pet.weightUnit}` : ''}
+          </ThemedText>
+          <View style={styles.feedRow}>
+            <View style={[styles.progressTrack, { backgroundColor: colors.overlay }]}>
+              <View
+                style={[
+                  styles.progressFill,
+                  {
+                    width: `${Math.round(progress * 100)}%`,
+                    backgroundColor: colors.tint,
+                  },
+                ]}
+              />
+            </View>
+            <ThemedText style={[styles.petFeed, { color: colors.textSecondary }]}>
+              {todayCalories}
+              {pet.dailyCalorieTarget > 0 ? ` / ${pet.dailyCalorieTarget}` : ''} kcal
             </ThemedText>
           </View>
-          <IconSymbol name="chevron.right" size={22} color={Colors[colorScheme ?? 'light'].icon} />
         </View>
-      </ThemedView>
-    </Link>
+      </Pressable>
+
+      <View style={styles.menuWrap}>
+        <Pressable
+          accessibilityLabel={`More options for ${pet.name}`}
+          onPress={() => setMenuOpen((open) => !open)}
+          style={[
+            styles.menuBtn,
+            {
+              backgroundColor: colors.overlay,
+              borderColor: colors.cardBorder,
+            },
+          ]}>
+          <IconSymbol name="ellipsis" size={20} color={colors.icon} />
+        </Pressable>
+
+        <Modal
+          visible={menuOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setMenuOpen(false)}>
+          <Pressable style={styles.menuBackdrop} onPress={() => setMenuOpen(false)}>
+            <View
+              style={[
+                styles.menuSheet,
+                {
+                  backgroundColor: colors.backgroundElevated,
+                  borderColor: colors.cardBorder,
+                },
+              ]}>
+              <ThemedText type="defaultSemiBold" style={styles.menuTitle}>
+                {pet.name}
+              </ThemedText>
+              <Pressable
+                onPress={() => {
+                  setMenuOpen(false);
+                  router.push(`/pet/${pet.id}` as Href);
+                }}
+                style={styles.menuItem}>
+                <ThemedText>Open profile</ThemedText>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setMenuOpen(false);
+                  router.push(`/edit-pet/${pet.id}` as Href);
+                }}
+                style={styles.menuItem}>
+                <ThemedText>Edit details</ThemedText>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setMenuOpen(false);
+                  onDelete();
+                }}
+                style={styles.menuItem}>
+                <ThemedText style={{ color: colors.danger }}>Delete pet</ThemedText>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Modal>
+      </View>
+    </View>
   );
 }
 
-export default function InfoScreen() {
-  const colorScheme = useColorScheme();
-  const { pets, addPet, isLoading } = usePets();
-  const { todayCaloriesForPet } = useCareLogs();
-  const { user, signOut, isConfigured } = useAuth();
-  const headerBg = colorScheme === 'dark' ? '#1a4d3e' : '#a8e6cf';
-  const tint = Colors[colorScheme ?? 'light'].tint;
+export default function HomeScreen() {
+  const colorScheme = useColorScheme() ?? 'light';
+  const colors = Colors[colorScheme];
+  const insets = useSafeAreaInsets();
+  const { pets, addPet, removePet, isLoading } = usePets();
+  const { todayCaloriesForPet, addFeeding } = useCareLogs();
+  const [feedingPetId, setFeedingPetId] = useState<string | null>(null);
+  const [feedingAll, setFeedingAll] = useState(false);
+
+  const feedPet = useCallback(
+    async (pet: Pet) => {
+      const { hasStandard, cups, calories } = standardMealFor(pet);
+      if (!hasStandard) {
+        router.push(`/pet/${pet.id}/feedings` as Href);
+        return;
+      }
+      setFeedingPetId(pet.id);
+      try {
+        await addFeeding({
+          petId: pet.id,
+          mealType: 'standard',
+          amountCups: cups,
+          calories,
+        });
+      } finally {
+        setFeedingPetId(null);
+      }
+    },
+    [addFeeding]
+  );
+
+  const feedAll = useCallback(async () => {
+    const ready = pets.filter((pet) => standardMealFor(pet).hasStandard);
+    if (ready.length === 0) {
+      notify(
+        'No standard meals',
+        'Set a standard serving on each pet’s Feedings tab before using Feed all.'
+      );
+      return;
+    }
+    setFeedingAll(true);
+    try {
+      for (const pet of ready) {
+        const { cups, calories } = standardMealFor(pet);
+        await addFeeding({
+          petId: pet.id,
+          mealType: 'standard',
+          amountCups: cups,
+          calories,
+        });
+      }
+      const skipped = pets.length - ready.length;
+      if (skipped > 0) {
+        notify(
+          'Fed ready pets',
+          `Logged a standard meal for ${ready.length} pet${ready.length === 1 ? '' : 's'}. ${skipped} still need a standard serving set.`
+        );
+      }
+    } finally {
+      setFeedingAll(false);
+    }
+  }, [addFeeding, pets]);
+
+  const confirmDelete = useCallback(
+    (pet: Pet) => {
+      const message = `Remove ${pet.name}? This can’t be undone.`;
+      const doDelete = async () => {
+        await removePet(pet.id);
+      };
+
+      if (Platform.OS === 'web') {
+        if (window.confirm(message)) void doDelete();
+        return;
+      }
+
+      Alert.alert('Delete pet', message, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => void doDelete() },
+      ]);
+    },
+    [removePet]
+  );
 
   if (isLoading) {
     return (
       <ThemedView style={styles.centered}>
-        <ThemedText>Loading...</ThemedText>
+        <ThemedText style={{ color: colors.textSecondary }}>Loading...</ThemedText>
       </ThemedView>
     );
   }
 
   if (pets.length === 0) {
     return (
-      <ThemedView style={styles.container}>
-        <ThemedView style={[styles.header, { backgroundColor: headerBg }]}>
-          <View style={styles.headerTop}>
-            <View style={{ flex: 1 }}>
-              <ThemedText type="title" style={styles.headerTitle}>
-                Pet Care
-              </ThemedText>
-              <ThemedText style={styles.headerSub}>Add your first pet to get started</ThemedText>
+      <ThemedView style={[styles.screen, { backgroundColor: colors.background }]}>
+        <AppHeader title="Haven" subtitle="Add your first pet to get started" />
+        <View style={[styles.emptyContent, { paddingBottom: insets.bottom + 8 }]}>
+          <View
+            style={[
+              styles.heroPanel,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.cardBorder,
+              },
+            ]}>
+            <View style={[styles.heroIcon, { backgroundColor: colors.tintSoft }]}>
+              <IconSymbol name="pawprint.fill" size={28} color={colors.tint} />
             </View>
-            <Pressable
-              onPress={() => (user ? void signOut() : router.push('/sign-in'))}
-              style={styles.authChip}>
-              <ThemedText type="defaultSemiBold" style={{ color: tint }}>
-                {user ? 'Sign out' : 'Sign in'}
-              </ThemedText>
-            </Pressable>
+            <ThemedText style={[styles.heroTitle, { fontFamily: Fonts?.rounded }]}>
+              Care, feeding, and health in one place
+            </ThemedText>
+            <ThemedText style={[styles.heroBody, { color: colors.textSecondary }]}>
+              Track meals, vet visits, and budgets for every pet you care for.
+            </ThemedText>
           </View>
-        </ThemedView>
-        <AddPetForm
-          onSubmit={async (input) => {
-            const pet = await addPet(input);
-            router.push(`/pet/${pet.id}`);
-          }}
-        />
+          <View style={styles.emptyForm}>
+            <AddPetForm
+              onSubmit={async (input) => {
+                const pet = await addPet(input);
+                router.push(`/pet/${pet.id}`);
+              }}
+            />
+          </View>
+        </View>
       </ThemedView>
     );
   }
 
   return (
-    <View style={styles.wrapper}>
-      <ParallaxScrollView
-        headerBackgroundColor={{ light: headerBg, dark: '#1a4d3e' }}
-        headerImage={
-          <IconSymbol
-            size={100}
-            color={colorScheme === 'dark' ? '#2d8b6e' : '#2ecc71'}
-            name="info.circle.fill"
-            style={styles.headerIcon}
-          />
-        }>
-        <ThemedView style={styles.titleContainer}>
-          <View style={styles.headerTop}>
-            <View style={{ flex: 1 }}>
-              <ThemedText type="title">Your pets</ThemedText>
-              <ThemedText>
-                {user
-                  ? `Signed in as ${user.email ?? 'your account'}`
-                  : isConfigured
-                    ? 'Tap a pet to feed, log vet visits, and more'
-                    : 'Tap a pet to feed, log vet visits, and more (local)'}
+    <ThemedView style={[styles.screen, { backgroundColor: colors.background }]}>
+      <AppHeader title="Haven" />
+      <View style={styles.wrapper}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: insets.bottom + 100 },
+          ]}
+          showsVerticalScrollIndicator={false}>
+          <View style={styles.sectionHeader}>
+            <View style={styles.sectionLeft}>
+              <ThemedText style={[styles.sectionTitle, { fontFamily: Fonts?.rounded }]}>
+                Your pets
+              </ThemedText>
+              <ThemedText style={{ color: colors.textSecondary, fontSize: 13 }}>
+                {pets.length} {pets.length === 1 ? 'profile' : 'profiles'}
               </ThemedText>
             </View>
             <Pressable
-              onPress={() => (user ? void signOut() : router.push('/sign-in'))}
-              style={styles.authChip}>
-              <ThemedText type="defaultSemiBold" style={{ color: tint }}>
-                {user ? 'Sign out' : 'Sign in'}
+              onPress={() => void feedAll()}
+              disabled={feedingAll}
+              style={({ pressed }) => [
+                styles.feedAllBtn,
+                {
+                  backgroundColor: colors.tint,
+                  opacity: feedingAll ? 0.7 : pressed ? 0.88 : 1,
+                },
+              ]}>
+              <IconSymbol name="fork.knife" size={16} color="#fff" />
+              <ThemedText style={styles.feedAllText}>
+                {feedingAll ? 'Feeding…' : 'Feed all'}
               </ThemedText>
             </Pressable>
           </View>
-        </ThemedView>
 
-        <ThemedText type="subtitle" style={styles.sectionTitle}>
-          Your pets
-        </ThemedText>
-        {pets.map((pet) => (
-          <PetCard
-            key={pet.id}
-            id={pet.id}
-            name={pet.name}
-            species={pet.species}
-            breed={pet.breed}
-            weight={pet.weight}
-            weightUnit={pet.weightUnit}
-            todayCalories={todayCaloriesForPet(pet.id)}
-            calorieTarget={pet.dailyCalorieTarget}
-          />
-        ))}
+          {pets.map((pet) => (
+            <PetCard
+              key={pet.id}
+              pet={pet}
+              todayCalories={todayCaloriesForPet(pet.id)}
+              feeding={feedingPetId === pet.id || feedingAll}
+              onFeed={() => void feedPet(pet)}
+              onDelete={() => confirmDelete(pet)}
+            />
+          ))}
 
-        <Link href={'/add-pet' as Href}>
-          <ThemedView style={[styles.addBtn, { borderColor: tint }]}>
-            <IconSymbol name="plus" size={24} color={tint} />
-            <ThemedText type="defaultSemiBold">Add another pet</ThemedText>
-          </ThemedView>
+          <Link href={'/add-pet' as Href} asChild>
+            <Pressable
+              style={({ pressed }) => [
+                styles.addBtn,
+                {
+                  borderColor: colors.tint,
+                  backgroundColor: pressed ? colors.tintSoft : 'transparent',
+                },
+              ]}>
+              <IconSymbol name="plus" size={22} color={colors.tint} />
+              <ThemedText type="defaultSemiBold" style={{ color: colors.tint }}>
+                Add another pet
+              </ThemedText>
+            </Pressable>
+          </Link>
+        </ScrollView>
+
+        <Link href={'/add-pet' as Href} asChild>
+          <Pressable
+            style={[
+              styles.fab,
+              {
+                backgroundColor: colors.tint,
+                bottom: insets.bottom + 20,
+              },
+            ]}>
+            <IconSymbol name="plus" size={28} color="#fff" />
+          </Pressable>
         </Link>
-
-        <ThemedText style={styles.tapHint}>
-          Open a pet to use Info, Feedings, Vet, Budget, and Tips for that animal.
-        </ThemedText>
-      </ParallaxScrollView>
-
-      <Link href={'/add-pet' as Href} asChild>
-        <Pressable style={[styles.fab, { backgroundColor: tint }]}>
-          <IconSymbol name="plus" size={28} color="#fff" />
-        </Pressable>
-      </Link>
-    </View>
+      </View>
+    </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
+  screen: {
     flex: 1,
   },
-  fab: {
-    position: 'absolute',
-    bottom: 24,
-    right: 24,
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...(Platform.OS === 'web'
-      ? { boxShadow: '0 3px 5px rgba(0,0,0,0.35)' }
-      : {
-          elevation: 6,
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 3 },
-          shadowOpacity: 0.35,
-          shadowRadius: 5,
-        }),
-    borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.3)',
+  wrapper: {
+    flex: 1,
   },
   centered: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  container: {
+  emptyContent: {
     flex: 1,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    gap: 16,
   },
-  header: {
-    padding: 24,
-    paddingTop: 48,
+  emptyForm: {
+    flex: 1,
+    minHeight: 0,
   },
-  headerTop: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
+  listContent: {
+    padding: 20,
     gap: 12,
   },
-  headerTitle: {
+  heroPanel: {
+    borderRadius: 24,
+    borderWidth: 1,
+    padding: 24,
+    gap: 12,
+    ...Platform.select({
+      web: { boxShadow: '0 18px 40px rgba(15,23,42,0.08)' },
+      default: {
+        shadowColor: '#0F172A',
+        shadowOpacity: 0.08,
+        shadowRadius: 18,
+        shadowOffset: { width: 0, height: 10 },
+        elevation: 3,
+      },
+    }),
+  },
+  heroIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: 4,
   },
-  headerSub: {
-    opacity: 0.9,
+  heroTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+    lineHeight: 28,
   },
-  authChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.12)',
+  heroBody: {
+    fontSize: 15,
+    lineHeight: 22,
   },
-  headerIcon: {
-    bottom: -30,
-    left: '50%',
-    marginLeft: -50,
-    position: 'absolute',
-  },
-  titleContainer: {
-    marginBottom: 20,
-  },
-  sectionTitle: {
-    marginBottom: 12,
-  },
-  petCard: {
-    padding: 18,
-    borderRadius: 12,
-    marginBottom: 10,
-    borderWidth: 2,
-  },
-  petCardHeader: {
+  sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 12,
+    marginBottom: 4,
+  },
+  sectionLeft: {
+    flex: 1,
+    gap: 2,
+  },
+  sectionTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+  },
+  feedAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 999,
+  },
+  feedAllText: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  petCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    ...Platform.select({
+      web: { boxShadow: '0 12px 28px rgba(15,23,42,0.06)' },
+      default: {
+        shadowColor: '#0F172A',
+        shadowOpacity: 0.06,
+        shadowRadius: 12,
+        shadowOffset: { width: 0, height: 6 },
+        elevation: 2,
+      },
+    }),
+  },
+  petMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    minWidth: 0,
+  },
+  petAvatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   petInfo: {
     flex: 1,
+    gap: 4,
+    minWidth: 0,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   petName: {
-    marginBottom: 2,
+    fontSize: 17,
+    letterSpacing: -0.2,
+    flexShrink: 1,
+  },
+  feedChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  feedChipText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
   },
   petMeta: {
-    fontSize: 14,
-    opacity: 0.8,
+    fontSize: 13,
     textTransform: 'capitalize',
   },
+  feedRow: {
+    marginTop: 6,
+    gap: 6,
+  },
+  progressTrack: {
+    height: 5,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
   petFeed: {
-    fontSize: 13,
+    fontSize: 12,
+  },
+  menuWrap: {
+    position: 'relative',
+  },
+  menuBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+  },
+  menuBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.35)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  menuSheet: {
+    width: '100%',
+    maxWidth: 320,
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingVertical: 8,
+    overflow: 'hidden',
+  },
+  menuTitle: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     opacity: 0.7,
-    marginTop: 4,
+  },
+  menuItem: {
+    paddingHorizontal: 16,
+    paddingVertical: 14,
   },
   addBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
-    padding: 18,
-    borderRadius: 12,
-    borderWidth: 2,
+    paddingVertical: 16,
+    borderRadius: 18,
+    borderWidth: 1.5,
     borderStyle: 'dashed',
-    marginTop: 16,
-    minHeight: 56,
+    marginTop: 4,
   },
-  tapHint: {
-    marginTop: 24,
-    textAlign: 'center',
-    opacity: 0.7,
-    fontSize: 14,
+  fab: {
+    position: 'absolute',
+    right: 20,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Platform.select({
+      web: { boxShadow: '0 10px 24px rgba(108,92,231,0.35)' },
+      default: {
+        elevation: 6,
+        shadowColor: '#6C5CE7',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.35,
+        shadowRadius: 10,
+      },
+    }),
   },
 });

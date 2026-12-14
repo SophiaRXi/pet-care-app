@@ -94,6 +94,33 @@ export interface FeedingLog {
   createdAt: string;
 }
 
+export const EXERCISE_TYPES = [
+  'walk',
+  'run',
+  'play',
+  'hike',
+  'swim',
+  'training',
+  'other',
+] as const;
+export type ExerciseType = (typeof EXERCISE_TYPES)[number];
+
+export const EXERCISE_INTENSITIES = ['low', 'moderate', 'high'] as const;
+export type ExerciseIntensity = (typeof EXERCISE_INTENSITIES)[number];
+
+export interface ExerciseLog {
+  id: string;
+  petId: string;
+  /** When the exercise happened (ISO datetime) */
+  exercisedAt: string;
+  exerciseType: ExerciseType;
+  /** Duration in minutes */
+  durationMinutes: number;
+  intensity: ExerciseIntensity;
+  notes?: string;
+  createdAt: string;
+}
+
 export interface VetVisit {
   id: string;
   petId: string;

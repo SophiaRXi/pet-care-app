@@ -1,13 +1,19 @@
 import { Href, router } from 'expo-router';
-import { useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { WeeklyStatChart } from '@/components/WeeklyStatChart';
 import { Colors } from '@/constants/theme';
 import { useCareLogs } from '@/context/CareLogsContext';
 import { useCurrentPet } from '@/hooks/use-current-pet';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { localDateIso } from '@/lib/dates';
+import {
+  buildExerciseWeekSeries,
+  buildFeedingWeekSeries,
+} from '@/lib/week-stats';
 import type { ActivityLevel, Pet, PetSex } from '@/types';
 
 const SEX_LABELS: Record<PetSex, string> = {
@@ -57,13 +63,34 @@ function hasHealthDetails(pet: Pet) {
 }
 
 export default function PetInfoScreen() {
-  const { pet, removePet, isLoading } = useCurrentPet();
-  const { todayCaloriesForPet, feedingsForPet, vetVisitsForPet, addFeeding } = useCareLogs();
+  const { pet, isLoading } = useCurrentPet();
+  const {
+    todayCaloriesForPet,
+    feedings,
+    exercises,
+    feedingsForPet,
+    exercisesForPet,
+    vetVisitsForPet,
+    addFeeding,
+    minutesForPetOnDate,
+  } = useCareLogs();
   const colorScheme = useColorScheme();
-  const tint = Colors[colorScheme ?? 'light'].tint;
-  const isDark = (colorScheme ?? 'light') === 'dark';
+  const colors = Colors[colorScheme ?? 'light'];
+  const tint = colors.tint;
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickDone, setQuickDone] = useState(false);
+
+  const buildFeedingWeek = useCallback(
+    (weekStart: string) =>
+      buildFeedingWeekSeries(feedings, pet?.id ?? '', weekStart),
+    [feedings, pet?.id]
+  );
+
+  const buildExerciseWeek = useCallback(
+    (weekStart: string) =>
+      buildExerciseWeekSeries(exercises, pet?.id ?? '', weekStart),
+    [exercises, pet?.id]
+  );
 
   if (isLoading && !pet) {
     return (
@@ -82,31 +109,14 @@ export default function PetInfoScreen() {
   }
 
   const todayCals = todayCaloriesForPet(pet.id);
+  const todayMinutes = minutesForPetOnDate(pet.id, localDateIso());
   const feedingCount = feedingsForPet(pet.id).length;
+  const exerciseCount = exercisesForPet(pet.id).length;
   const visitCount = vetVisitsForPet(pet.id).length;
-  const danger = '#c0392b';
   const hasStandard = pet.defaultServingCups != null && pet.defaultServingCups > 0;
   const standardCals =
     pet.defaultServingCalories ??
     (pet.defaultServingCups != null ? Math.round(pet.defaultServingCups * 350) : undefined);
-
-  const confirmDelete = () => {
-    const message = `Remove ${pet.name}? This can’t be undone.`;
-    const doDelete = async () => {
-      await removePet(pet.id);
-      router.replace('/');
-    };
-
-    if (Platform.OS === 'web') {
-      if (window.confirm(message)) void doDelete();
-      return;
-    }
-
-    Alert.alert('Delete pet', message, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => void doDelete() },
-    ]);
-  };
 
   const quickFeed = async () => {
     if (!hasStandard) {
@@ -165,28 +175,49 @@ export default function PetInfoScreen() {
           style={[styles.actionBtn, { backgroundColor: tint }]}>
           <ThemedText style={styles.actionBtnText}>Edit details</ThemedText>
         </Pressable>
-        <Pressable
-          onPress={confirmDelete}
-          style={[
-            styles.actionBtn,
-            styles.deleteBtn,
-            { borderColor: danger, backgroundColor: isDark ? 'rgba(192,57,43,0.15)' : '#fdecea' },
-          ]}>
-          <ThemedText style={[styles.actionBtnText, { color: danger }]}>Delete</ThemedText>
-        </Pressable>
       </View>
 
       <ThemedView style={styles.section}>
+        <ThemedText type="subtitle">This week</ThemedText>
+        <ThemedText style={[styles.sectionHint, { color: colors.textSecondary }]}>
+          Daily averages and week-over-week change.
+        </ThemedText>
+        <View style={styles.charts}>
+          <WeeklyStatChart
+            title="Feedings"
+            unit="kcal"
+            accentColor="#5E5CE6"
+            formatAverage={(v) => `${Math.round(v)}`}
+            buildWeek={buildFeedingWeek}
+            emptyHint="Log feedings this week to see calorie trends."
+          />
+          <WeeklyStatChart
+            title="Exercise"
+            unit="min"
+            accentColor="#30D158"
+            formatAverage={(v) => (v >= 10 ? `${Math.round(v)}` : v.toFixed(1).replace(/\.0$/, ''))}
+            buildWeek={buildExerciseWeek}
+            emptyHint="Log exercise this week to see activity trends."
+          />
+        </View>
+      </ThemedView>
+
+      <ThemedView style={styles.section}>
         <ThemedText type="subtitle">Quick snapshot</ThemedText>
-        <ThemedView style={styles.card}>
+        <ThemedView style={[styles.card, { backgroundColor: colors.overlay }]}>
           <ThemedText>
             Today’s feedings:{' '}
             <ThemedText type="defaultSemiBold">
               {todayCals} / {pet.dailyCalorieTarget} kcal
             </ThemedText>
           </ThemedText>
+          <ThemedText>
+            Today’s exercise:{' '}
+            <ThemedText type="defaultSemiBold">{todayMinutes} min</ThemedText>
+          </ThemedText>
           <ThemedText style={styles.snapshotMeta}>
-            {feedingCount} feeding{feedingCount === 1 ? '' : 's'} logged · {visitCount} vet visit
+            {feedingCount} feeding{feedingCount === 1 ? '' : 's'} · {exerciseCount} exercise
+            {exerciseCount === 1 ? '' : 's'} · {visitCount} vet visit
             {visitCount === 1 ? '' : 's'}
           </ThemedText>
         </ThemedView>
@@ -195,13 +226,13 @@ export default function PetInfoScreen() {
       <ThemedView style={styles.section}>
         <ThemedText type="subtitle">Health profile</ThemedText>
         {!hasHealthDetails(pet) ? (
-          <ThemedView style={styles.card}>
+          <ThemedView style={[styles.card, { backgroundColor: colors.overlay }]}>
             <ThemedText>
               No health details yet. Tap Edit details to add age, allergies, meds, and vet info.
             </ThemedText>
           </ThemedView>
         ) : (
-          <ThemedView style={styles.card}>
+          <ThemedView style={[styles.card, { backgroundColor: colors.overlay }]}>
             <HealthRow
               label="Sex"
               value={
@@ -248,7 +279,7 @@ export default function PetInfoScreen() {
 
       <ThemedView style={styles.section}>
         <ThemedText type="subtitle">Nutrition target</ThemedText>
-        <ThemedView style={styles.card}>
+        <ThemedView style={[styles.card, { backgroundColor: colors.overlay }]}>
           <ThemedText>
             Daily target:{' '}
             <ThemedText type="defaultSemiBold">{pet.dailyCalorieTarget} kcal</ThemedText>
@@ -301,21 +332,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  deleteBtn: {
-    borderWidth: 2,
-  },
   actionBtnText: {
     color: '#fff',
     fontWeight: '700',
     fontSize: 15,
   },
   section: {
-    marginBottom: 20,
+    marginBottom: 24,
+  },
+  sectionHint: {
+    fontSize: 13,
+    marginTop: 4,
+    marginBottom: 12,
+  },
+  charts: {
+    gap: 14,
   },
   card: {
     padding: 16,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.03)',
     gap: 8,
   },
   snapshotMeta: {

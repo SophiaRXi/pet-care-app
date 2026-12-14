@@ -32,7 +32,7 @@ export default function SignInScreen() {
     <ThemedView style={styles.container}>
       <View style={styles.hero}>
         <ThemedText type="title" style={styles.brand}>
-          Pet Care
+          Haven
         </ThemedText>
         <ThemedText style={styles.subtitle}>
           Track feeding, care reminders, and budgets for every pet — signed in and synced.

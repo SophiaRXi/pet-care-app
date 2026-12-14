@@ -81,3 +81,38 @@ export function daysInMonth(dateIso: string): string[] {
   }
   return out;
 }
+
+/** Sunday-start week containing `dateIso` (Screen Time–style). */
+export function startOfWeekIso(dateIso: string): string {
+  const d = parseLocalDate(dateIso);
+  d.setDate(d.getDate() - d.getDay());
+  return localDateIso(d);
+}
+
+export function endOfWeekIso(dateIso: string): string {
+  return shiftDateIso(startOfWeekIso(dateIso), 6);
+}
+
+export function shiftWeekIso(weekStartIso: string, weeks: number): string {
+  return shiftDateIso(startOfWeekIso(weekStartIso), weeks * 7);
+}
+
+export function daysInWeek(weekStartIso: string): string[] {
+  const start = startOfWeekIso(weekStartIso);
+  return Array.from({ length: 7 }, (_, i) => shiftDateIso(start, i));
+}
+
+export function formatWeekRangeLabel(weekStartIso: string): string {
+  const start = parseLocalDate(startOfWeekIso(weekStartIso));
+  const end = parseLocalDate(endOfWeekIso(weekStartIso));
+  const sameMonth = start.getMonth() === end.getMonth();
+  const startLabel = start.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  });
+  const endLabel = end.toLocaleDateString(undefined, {
+    month: sameMonth ? undefined : 'short',
+    day: 'numeric',
+  });
+  return `${startLabel} – ${endLabel}`;
+}
