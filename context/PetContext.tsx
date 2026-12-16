@@ -234,7 +234,36 @@ export function PetProvider({ children }: { children: React.ReactNode }) {
             .order('created_at', { ascending: true });
 
           if (!error && data) {
-            const mapped = data.map((row) => mapRowToPet(row as Record<string, unknown>));
+            let mapped = data.map((row) => mapRowToPet(row as Record<string, unknown>));
+            // Keep local standard-meal / treats if cloud row is missing those fields
+            // (e.g. migration not run yet, or stale select).
+            const rawLocal = await storageGetItem(key);
+            if (rawLocal) {
+              try {
+                const localPets = JSON.parse(rawLocal) as Pet[];
+                if (Array.isArray(localPets)) {
+                  mapped = mapped.map((cloudPet) => {
+                    const local = localPets.find((p) => p.id === cloudPet.id);
+                    if (!local) return cloudPet;
+                    return {
+                      ...cloudPet,
+                      defaultServingCups:
+                        cloudPet.defaultServingCups ?? local.defaultServingCups,
+                      defaultServingCalories:
+                        cloudPet.defaultServingCalories ?? local.defaultServingCalories,
+                      savedTreats:
+                        cloudPet.savedTreats?.length > 0
+                          ? cloudPet.savedTreats
+                          : Array.isArray(local.savedTreats)
+                            ? local.savedTreats
+                            : [],
+                    };
+                  });
+                }
+              } catch {
+                /* ignore corrupt local cache */
+              }
+            }
             if (!cancelled) {
               setPets(mapped);
               await storageSetItem(key, JSON.stringify(mapped));
@@ -326,6 +355,10 @@ export function PetProvider({ children }: { children: React.ReactNode }) {
 
       const dailyCalorieTarget = caloriesForInput(input);
 
+      // Always build the full local pet from input so standard meal / treats
+      // survive refresh even if the cloud schema is missing columns.
+      const localPet = buildLocalPet(id, input, dailyCalorieTarget, existing.createdAt);
+
       if (user?.id && isSupabaseConfigured) {
         const { data, error } = await supabase
           .from('pets')
@@ -336,15 +369,25 @@ export function PetProvider({ children }: { children: React.ReactNode }) {
           .single();
 
         if (!error && data) {
-          const pet = mapRowToPet(data as Record<string, unknown>);
+          const cloudPet = mapRowToPet(data as Record<string, unknown>);
+          const pet: Pet = {
+            ...cloudPet,
+            defaultServingCups:
+              cloudPet.defaultServingCups ?? localPet.defaultServingCups,
+            defaultServingCalories:
+              cloudPet.defaultServingCalories ?? localPet.defaultServingCalories,
+            savedTreats:
+              cloudPet.savedTreats?.length > 0
+                ? cloudPet.savedTreats
+                : localPet.savedTreats,
+          };
           await persistLocal(pets.map((p) => (p.id === id ? pet : p)));
           return pet;
         }
       }
 
-      const pet = buildLocalPet(id, input, dailyCalorieTarget, existing.createdAt);
-      await persistLocal(pets.map((p) => (p.id === id ? pet : p)));
-      return pet;
+      await persistLocal(pets.map((p) => (p.id === id ? localPet : p)));
+      return localPet;
     },
     [pets, persistLocal, user?.id]
   );

@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 
+import { DateField } from '@/components/DateField';
 import { ThemedText } from '@/components/themed-text';
 import { Dropdown } from '@/components/ui/dropdown';
 import { BREEDS_BY_TYPE } from '@/constants/breeds';
@@ -161,7 +162,7 @@ export function AddPetForm({
     }
     const visit = lastVetVisit.trim();
     if (visit && !/^\d{4}-\d{2}-\d{2}$/.test(visit)) {
-      notify('Invalid date', 'Use YYYY-MM-DD for the last vet visit, or leave it blank.');
+      notify('Invalid date', 'Enter a real last vet visit as MM-DD-YYYY, or leave it blank.');
       return;
     }
     const servingCups = defaultServingCups.trim()
@@ -466,14 +467,7 @@ export function AddPetForm({
         <ThemedText type="subtitle" style={styles.label}>
           Last vet visit
         </ThemedText>
-        <TextInput
-          style={fieldStyle}
-          placeholder="YYYY-MM-DD"
-          placeholderTextColor={placeholderColor}
-          value={lastVetVisit}
-          onChangeText={setLastVetVisit}
-          autoCapitalize="none"
-        />
+        <DateField value={lastVetVisit} onChange={setLastVetVisit} allowEmpty />
 
         <ThemedText type="subtitle" style={styles.label}>
           Notes

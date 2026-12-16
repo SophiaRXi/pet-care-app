@@ -1,4 +1,5 @@
 -- Run in the Supabase SQL editor to enable expense logging.
+-- For vet visit → budget linking, run expenses_vet_visit_migration.sql after care_logs.sql.
 
 create table if not exists public.expenses (
   id uuid primary key default gen_random_uuid(),

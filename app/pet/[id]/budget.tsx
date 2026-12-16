@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 
+import { DateField } from '@/components/DateField';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Dropdown } from '@/components/ui/dropdown';
@@ -20,11 +21,12 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import {
   endOfMonthIso,
   formatMonthLabel,
+  isoToUsDate,
   localDateIso,
   shiftMonthIso,
   startOfMonthIso,
 } from '@/lib/dates';
-import type { ExpenseCategory } from '@/types';
+import type { Expense, ExpenseCategory } from '@/types';
 
 const CATEGORY_OPTIONS: { value: ExpenseCategory; label: string }[] = [
   { value: 'daily', label: 'Small / daily' },
@@ -36,9 +38,8 @@ function formatMoney(n: number) {
 }
 
 function formatExpenseDate(dateStr: string) {
-  const d = new Date(`${dateStr}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
+  return isoToUsDate(dateStr);
 }
 
 export default function PetBudgetScreen() {
@@ -46,7 +47,7 @@ export default function PetBudgetScreen() {
   const tint = Colors[colorScheme ?? 'light'].tint;
   const isDark = (colorScheme ?? 'light') === 'dark';
   const { pet, isLoading } = useCurrentPet();
-  const { expensesForPet, addExpense, removeExpense, vetVisits } = useCareLogs();
+  const { expensesForPet, addExpense, updateExpense, removeExpense } = useCareLogs();
 
   const [monthAnchor, setMonthAnchor] = useState(localDateIso());
   const [category, setCategory] = useState<ExpenseCategory>('daily');
@@ -56,6 +57,7 @@ export default function PetBudgetScreen() {
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const monthStart = startOfMonthIso(monthAnchor);
   const monthEnd = endOfMonthIso(monthAnchor);
@@ -77,17 +79,7 @@ export default function PetBudgetScreen() {
   const daily = monthExpenses.filter((e) => e.category === 'daily');
   const largeTotal = large.reduce((s, e) => s + e.amount, 0);
   const dailyTotal = daily.reduce((s, e) => s + e.amount, 0);
-  const vetInMonth = (pet
-    ? vetVisits.filter(
-        (v) =>
-          v.petId === pet.id &&
-          v.visitDate >= monthStart &&
-          v.visitDate <= monthEnd &&
-          v.cost != null
-      )
-    : []
-  ).reduce((s, v) => s + (v.cost ?? 0), 0);
-  const grandTotal = largeTotal + dailyTotal + vetInMonth;
+  const grandTotal = largeTotal + dailyTotal;
 
   const inputBg = isDark ? '#252628' : '#f8f9fa';
   const inputBorder = isDark ? '#3d3d3d' : '#ccc';
@@ -122,6 +114,27 @@ export default function PetBudgetScreen() {
     );
   }
 
+  const resetForm = () => {
+    setTitle('');
+    setAmount('');
+    setNotes('');
+    setExpenseDate(localDateIso());
+    setCategory('daily');
+    setEditingId(null);
+    setShowForm(false);
+  };
+
+  const startEdit = (expense: Expense) => {
+    setEditingId(expense.id);
+    setCategory(expense.category);
+    setTitle(expense.title);
+    setAmount(String(expense.amount));
+    setExpenseDate(expense.expenseDate);
+    setNotes(expense.notes ?? '');
+    setMonthAnchor(expense.expenseDate);
+    setShowForm(true);
+  };
+
   const handleSave = async () => {
     const trimmed = title.trim();
     if (!trimmed) {
@@ -133,27 +146,31 @@ export default function PetBudgetScreen() {
       notify('Invalid amount', 'Enter a positive dollar amount.');
       return;
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate.trim())) {
-      notify('Invalid date', 'Use YYYY-MM-DD.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate)) {
+      notify('Invalid date', 'Enter a real date as MM-DD-YYYY.');
       return;
     }
 
+    const existing = editingId ? petExpenses.find((e) => e.id === editingId) : undefined;
+    const payload = {
+      petId: pet.id,
+      category,
+      title: trimmed,
+      amount: Math.round(amt * 100) / 100,
+      expenseDate,
+      notes: notes.trim() || undefined,
+      vetVisitId: existing?.vetVisitId,
+    };
+
     setSaving(true);
     try {
-      await addExpense({
-        petId: pet.id,
-        category,
-        title: trimmed,
-        amount: Math.round(amt * 100) / 100,
-        expenseDate: expenseDate.trim(),
-        notes: notes.trim() || undefined,
-      });
-      setTitle('');
-      setAmount('');
-      setNotes('');
-      setExpenseDate(localDateIso());
-      setShowForm(false);
-      setMonthAnchor(expenseDate.trim());
+      if (editingId) {
+        await updateExpense(editingId, payload);
+      } else {
+        await addExpense(payload);
+      }
+      setMonthAnchor(expenseDate);
+      resetForm();
     } finally {
       setSaving(false);
     }
@@ -182,10 +199,14 @@ export default function PetBudgetScreen() {
             <ThemedText type="defaultSemiBold">{e.title}</ThemedText>
             <ThemedText style={styles.expenseMeta}>
               {formatExpenseDate(e.expenseDate)}
+              {e.vetVisitId ? ' · from vet visit' : ''}
               {e.notes ? ` · ${e.notes}` : ''}
             </ThemedText>
           </View>
           <ThemedText type="defaultSemiBold">{formatMoney(e.amount)}</ThemedText>
+          <Pressable onPress={() => startEdit(e)} hitSlop={8} style={styles.trash}>
+            <IconSymbol name="pencil" size={20} color={tint} />
+          </Pressable>
           <Pressable onPress={() => confirmRemove(e.id)} hitSlop={8} style={styles.trash}>
             <IconSymbol name="trash" size={20} color="#c0392b" />
           </Pressable>
@@ -233,25 +254,22 @@ export default function PetBudgetScreen() {
             <ThemedText style={styles.splitLabel}>Daily</ThemedText>
             <ThemedText type="defaultSemiBold">{formatMoney(dailyTotal)}</ThemedText>
           </View>
-          {vetInMonth > 0 ? (
-            <View style={styles.splitItem}>
-              <ThemedText style={styles.splitLabel}>Vet logs</ThemedText>
-              <ThemedText type="defaultSemiBold">{formatMoney(vetInMonth)}</ThemedText>
-            </View>
-          ) : null}
         </View>
       </ThemedView>
 
       {!showForm ? (
         <Pressable
-          onPress={() => setShowForm(true)}
+          onPress={() => {
+            setEditingId(null);
+            setShowForm(true);
+          }}
           style={[styles.primaryBtn, { backgroundColor: tint }]}>
           <ThemedText style={styles.primaryBtnText}>Log expense</ThemedText>
         </Pressable>
       ) : (
         <ThemedView style={styles.formCard}>
           <ThemedText type="subtitle" style={styles.formTitle}>
-            New expense
+            {editingId ? 'Edit expense' : 'New expense'}
           </ThemedText>
 
           <ThemedText style={styles.label}>Category</ThemedText>
@@ -287,14 +305,8 @@ export default function PetBudgetScreen() {
           />
 
           <ThemedText style={styles.label}>Date</ThemedText>
-          <TextInput
-            style={fieldStyle}
-            placeholder="YYYY-MM-DD"
-            placeholderTextColor={placeholderColor}
-            value={expenseDate}
-            onChangeText={setExpenseDate}
-            autoCapitalize="none"
-          />
+          <DateField value={expenseDate} onChange={setExpenseDate} />
+          <ThemedText style={styles.hint}>Type MM-DD-YYYY or tap the calendar.</ThemedText>
 
           <ThemedText style={styles.label}>Notes (optional)</ThemedText>
           <TextInput
@@ -308,7 +320,7 @@ export default function PetBudgetScreen() {
 
           <View style={styles.formActions}>
             <Pressable
-              onPress={() => setShowForm(false)}
+              onPress={resetForm}
               style={[styles.secondaryBtn, { borderColor: inputBorder }]}>
               <ThemedText type="defaultSemiBold">Cancel</ThemedText>
             </Pressable>
@@ -321,7 +333,7 @@ export default function PetBudgetScreen() {
                 { backgroundColor: tint, opacity: saving ? 0.6 : 1 },
               ]}>
               <ThemedText style={styles.primaryBtnText}>
-                {saving ? 'Saving…' : 'Save expense'}
+                {saving ? 'Saving…' : editingId ? 'Save changes' : 'Save expense'}
               </ThemedText>
             </Pressable>
           </View>

@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 
+import { DateField } from '@/components/DateField';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { IconSymbol } from '@/components/ui/icon-symbol';
@@ -16,19 +17,12 @@ import { Colors } from '@/constants/theme';
 import { useCareLogs } from '@/context/CareLogsContext';
 import { useCurrentPet } from '@/hooks/use-current-pet';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-
-function todayIsoDate() {
-  return new Date().toISOString().split('T')[0];
-}
+import { isoToUsDate, localDateIso } from '@/lib/dates';
+import type { VetVisit } from '@/types';
 
 function formatDate(dateStr: string) {
-  const d = new Date(`${dateStr}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
+  return isoToUsDate(dateStr);
 }
 
 export default function PetVetScreen() {
@@ -36,9 +30,9 @@ export default function PetVetScreen() {
   const tint = Colors[colorScheme ?? 'light'].tint;
   const isDark = (colorScheme ?? 'light') === 'dark';
   const { pet, isLoading } = useCurrentPet();
-  const { vetVisits, addVetVisit, removeVetVisit } = useCareLogs();
+  const { vetVisits, addVetVisit, updateVetVisit, removeVetVisit } = useCareLogs();
 
-  const [visitDate, setVisitDate] = useState(todayIsoDate());
+  const [visitDate, setVisitDate] = useState(localDateIso());
   const [reason, setReason] = useState('');
   const [diagnosis, setDiagnosis] = useState('');
   const [treatments, setTreatments] = useState('');
@@ -47,6 +41,7 @@ export default function PetVetScreen() {
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const visits = useMemo(
     () =>
@@ -57,7 +52,7 @@ export default function PetVetScreen() {
   );
 
   const upcoming = visits
-    .filter((v) => v.nextVisitDate && v.nextVisitDate >= todayIsoDate())
+    .filter((v) => v.nextVisitDate && v.nextVisitDate >= localDateIso())
     .sort((a, b) => (a.nextVisitDate ?? '').localeCompare(b.nextVisitDate ?? ''));
 
   const inputBg = isDark ? '#252628' : '#f8f9fa';
@@ -93,13 +88,37 @@ export default function PetVetScreen() {
     );
   }
 
+  const resetForm = () => {
+    setReason('');
+    setDiagnosis('');
+    setTreatments('');
+    setNextVisitDate('');
+    setCost('');
+    setNotes('');
+    setVisitDate(localDateIso());
+    setEditingId(null);
+    setShowForm(false);
+  };
+
+  const startEdit = (visit: VetVisit) => {
+    setEditingId(visit.id);
+    setVisitDate(visit.visitDate);
+    setReason(visit.reason ?? '');
+    setDiagnosis(visit.diagnosis ?? '');
+    setTreatments(visit.treatments ?? '');
+    setNextVisitDate(visit.nextVisitDate ?? '');
+    setCost(visit.cost != null ? String(visit.cost) : '');
+    setNotes(visit.notes ?? '');
+    setShowForm(true);
+  };
+
   const handleSave = async () => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(visitDate.trim())) {
-      notify('Invalid date', 'Visit date must be YYYY-MM-DD.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(visitDate)) {
+      notify('Invalid date', 'Enter a real visit date as MM-DD-YYYY.');
       return;
     }
-    if (nextVisitDate.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(nextVisitDate.trim())) {
-      notify('Invalid date', 'Next visit must be YYYY-MM-DD or blank.');
+    if (nextVisitDate && !/^\d{4}-\d{2}-\d{2}$/.test(nextVisitDate)) {
+      notify('Invalid date', 'Next visit must be a real date (MM-DD-YYYY) or blank.');
       return;
     }
     const costNum = cost.trim() ? parseFloat(cost) : undefined;
@@ -108,33 +127,32 @@ export default function PetVetScreen() {
       return;
     }
 
+    const payload = {
+      petId: pet.id,
+      visitDate,
+      reason: reason.trim() || undefined,
+      diagnosis: diagnosis.trim() || undefined,
+      treatments: treatments.trim() || undefined,
+      nextVisitDate: nextVisitDate || undefined,
+      cost: costNum,
+      notes: notes.trim() || undefined,
+    };
+
     setSaving(true);
     try {
-      await addVetVisit({
-        petId: pet.id,
-        visitDate: visitDate.trim(),
-        reason: reason.trim() || undefined,
-        diagnosis: diagnosis.trim() || undefined,
-        treatments: treatments.trim() || undefined,
-        nextVisitDate: nextVisitDate.trim() || undefined,
-        cost: costNum,
-        notes: notes.trim() || undefined,
-      });
-      setReason('');
-      setDiagnosis('');
-      setTreatments('');
-      setNextVisitDate('');
-      setCost('');
-      setNotes('');
-      setVisitDate(todayIsoDate());
-      setShowForm(false);
+      if (editingId) {
+        await updateVetVisit(editingId, payload);
+      } else {
+        await addVetVisit(payload);
+      }
+      resetForm();
     } finally {
       setSaving(false);
     }
   };
 
   const confirmRemove = (id: string) => {
-    const message = 'Delete this vet visit?';
+    const message = 'Delete this vet visit? Any linked budget expense will be removed too.';
     const run = () => void removeVetVisit(id);
     if (Platform.OS === 'web') {
       if (window.confirm(message)) run();
@@ -173,25 +191,24 @@ export default function PetVetScreen() {
 
       {!showForm ? (
         <Pressable
-          onPress={() => setShowForm(true)}
+          onPress={() => {
+            setEditingId(null);
+            setShowForm(true);
+          }}
           style={[styles.primaryBtn, { backgroundColor: tint }]}>
           <ThemedText style={styles.primaryBtnText}>Log vet visit</ThemedText>
         </Pressable>
       ) : (
         <ThemedView style={styles.formCard}>
           <ThemedText type="subtitle" style={styles.formTitle}>
-            New visit
+            {editingId ? 'Edit visit' : 'New visit'}
           </ThemedText>
 
           <ThemedText style={styles.label}>Visit date</ThemedText>
-          <TextInput
-            style={fieldStyle}
-            placeholder="YYYY-MM-DD"
-            placeholderTextColor={placeholderColor}
-            value={visitDate}
-            onChangeText={setVisitDate}
-            autoCapitalize="none"
-          />
+          <DateField value={visitDate} onChange={setVisitDate} />
+          <ThemedText style={styles.hint}>
+            Type MM-DD-YYYY or tap the calendar. Cost is added to Budget for that month.
+          </ThemedText>
 
           <ThemedText style={styles.label}>Reason</ThemedText>
           <TextInput
@@ -223,13 +240,10 @@ export default function PetVetScreen() {
           />
 
           <ThemedText style={styles.label}>Next visit (optional)</ThemedText>
-          <TextInput
-            style={fieldStyle}
-            placeholder="YYYY-MM-DD"
-            placeholderTextColor={placeholderColor}
+          <DateField
             value={nextVisitDate}
-            onChangeText={setNextVisitDate}
-            autoCapitalize="none"
+            onChange={setNextVisitDate}
+            allowEmpty
           />
 
           <ThemedText style={styles.label}>Cost (optional)</ThemedText>
@@ -254,7 +268,7 @@ export default function PetVetScreen() {
 
           <View style={styles.formActions}>
             <Pressable
-              onPress={() => setShowForm(false)}
+              onPress={resetForm}
               style={[styles.secondaryBtn, { borderColor: inputBorder }]}>
               <ThemedText type="defaultSemiBold">Cancel</ThemedText>
             </Pressable>
@@ -267,7 +281,7 @@ export default function PetVetScreen() {
                 { backgroundColor: tint, opacity: saving ? 0.6 : 1 },
               ]}>
               <ThemedText style={styles.primaryBtnText}>
-                {saving ? 'Saving…' : 'Save visit'}
+                {saving ? 'Saving…' : editingId ? 'Save changes' : 'Save visit'}
               </ThemedText>
             </Pressable>
           </View>
@@ -301,13 +315,20 @@ export default function PetVetScreen() {
                 </ThemedText>
               ) : null}
               {visit.cost != null ? (
-                <ThemedText style={styles.visitMeta}>Cost: ${visit.cost.toFixed(2)}</ThemedText>
+                <ThemedText style={styles.visitMeta}>
+                  Cost: ${visit.cost.toFixed(2)} · in Budget
+                </ThemedText>
               ) : null}
               {visit.notes ? <ThemedText style={styles.visitNotes}>{visit.notes}</ThemedText> : null}
             </View>
-            <Pressable onPress={() => confirmRemove(visit.id)} hitSlop={8}>
-              <IconSymbol name="trash" size={22} color="#c0392b" />
-            </Pressable>
+            <View style={styles.visitActions}>
+              <Pressable onPress={() => startEdit(visit)} hitSlop={8}>
+                <IconSymbol name="pencil" size={22} color={tint} />
+              </Pressable>
+              <Pressable onPress={() => confirmRemove(visit.id)} hitSlop={8}>
+                <IconSymbol name="trash" size={22} color="#c0392b" />
+              </Pressable>
+            </View>
           </ThemedView>
         ))
       )}
@@ -337,6 +358,7 @@ const styles = StyleSheet.create({
   },
   formTitle: { marginBottom: 4 },
   label: { marginTop: 14, marginBottom: 8, fontWeight: '600' },
+  hint: { marginTop: 8, fontSize: 13, opacity: 0.7 },
   input: {
     borderWidth: 2,
     borderRadius: 12,
@@ -377,6 +399,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   visitMain: { flex: 1, gap: 4 },
+  visitActions: { flexDirection: 'row', gap: 12, paddingTop: 2 },
   visitReason: { fontSize: 15 },
   visitMeta: { fontSize: 14, opacity: 0.8 },
   visitNotes: { fontSize: 14, marginTop: 2, opacity: 0.9 },

@@ -60,6 +60,7 @@ export type AddExerciseInput = {
   petId: string;
   exercisedAt?: string;
   exerciseType: ExerciseType;
+  customType?: string;
   durationMinutes: number;
   intensity: ExerciseIntensity;
   notes?: string;
@@ -83,6 +84,7 @@ export type AddExpenseInput = {
   amount: number;
   expenseDate: string;
   notes?: string;
+  vetVisitId?: string;
 };
 
 function normalizeMealType(value: unknown): MealType {
@@ -135,6 +137,7 @@ function mapExerciseRow(row: Record<string, unknown>): ExerciseLog {
     petId: row.pet_id as string,
     exercisedAt: row.exercised_at as string,
     exerciseType: normalizeExerciseType(row.exercise_type),
+    customType: emptyToUndefined(row.custom_type as string | null),
     durationMinutes: Number(row.duration_minutes) || 0,
     intensity: normalizeIntensity(row.intensity),
     notes: emptyToUndefined(row.notes as string | null),
@@ -166,6 +169,7 @@ function mapExpenseRow(row: Record<string, unknown>): Expense {
     amount: Number(row.amount) || 0,
     expenseDate: row.expense_date as string,
     notes: emptyToUndefined(row.notes as string | null),
+    vetVisitId: emptyToUndefined(row.vet_visit_id as string | null),
     createdAt: row.created_at as string,
   };
 }
@@ -177,12 +181,15 @@ interface CareLogsContextValue {
   expenses: Expense[];
   isLoading: boolean;
   addFeeding: (input: AddFeedingInput) => Promise<FeedingLog>;
+  updateFeeding: (id: string, input: AddFeedingInput) => Promise<FeedingLog>;
   removeFeeding: (id: string) => Promise<void>;
   addExercise: (input: AddExerciseInput) => Promise<ExerciseLog>;
   removeExercise: (id: string) => Promise<void>;
   addVetVisit: (input: AddVetVisitInput) => Promise<VetVisit>;
+  updateVetVisit: (id: string, input: AddVetVisitInput) => Promise<VetVisit>;
   removeVetVisit: (id: string) => Promise<void>;
   addExpense: (input: AddExpenseInput) => Promise<Expense>;
+  updateExpense: (id: string, input: AddExpenseInput) => Promise<Expense>;
   removeExpense: (id: string) => Promise<void>;
   feedingsForPet: (petId: string) => FeedingLog[];
   feedingsForPetOnDate: (petId: string, dateIso: string) => FeedingLog[];
@@ -438,6 +445,57 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
     [feedings, persistFeedings, user?.id]
   );
 
+  const updateFeeding = useCallback(
+    async (id: string, input: AddFeedingInput): Promise<FeedingLog> => {
+      const existing = feedings.find((f) => f.id === id);
+      const fedAt = input.fedAt ?? existing?.fedAt ?? new Date().toISOString();
+      const calories =
+        input.calories ??
+        (input.amountCups != null ? Math.round(input.amountCups * 350) : undefined);
+
+      if (user?.id && isSupabaseConfigured) {
+        const { data, error } = await supabase
+          .from('feeding_logs')
+          .update({
+            pet_id: input.petId,
+            fed_at: fedAt,
+            meal_type: input.mealType,
+            amount_cups: input.amountCups ?? null,
+            calories: calories ?? null,
+            food_note: emptyToNull(input.foodNote),
+            treat_name: emptyToNull(input.treatName),
+            notes: emptyToNull(input.notes),
+          })
+          .eq('id', id)
+          .eq('user_id', user.id)
+          .select('*')
+          .single();
+
+        if (!error && data) {
+          const log = mapFeedingRow(data as Record<string, unknown>);
+          await persistFeedings(feedings.map((f) => (f.id === id ? log : f)));
+          return log;
+        }
+      }
+
+      const log: FeedingLog = {
+        id,
+        petId: input.petId,
+        fedAt,
+        mealType: input.mealType,
+        amountCups: input.amountCups,
+        calories,
+        foodNote: emptyToUndefined(input.foodNote),
+        treatName: emptyToUndefined(input.treatName),
+        notes: emptyToUndefined(input.notes),
+        createdAt: existing?.createdAt ?? new Date().toISOString(),
+      };
+      await persistFeedings(feedings.map((f) => (f.id === id ? log : f)));
+      return log;
+    },
+    [feedings, persistFeedings, user?.id]
+  );
+
   const removeFeeding = useCallback(
     async (id: string) => {
       if (user?.id && isSupabaseConfigured) {
@@ -453,6 +511,11 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
       const exercisedAt = input.exercisedAt ?? new Date().toISOString();
       const durationMinutes = Math.max(1, Math.round(input.durationMinutes));
 
+      const customType =
+        input.exerciseType === 'other'
+          ? emptyToUndefined(input.customType?.trim() ?? null)
+          : undefined;
+
       if (user?.id && isSupabaseConfigured) {
         const { data, error } = await supabase
           .from('exercise_logs')
@@ -461,6 +524,7 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
             pet_id: input.petId,
             exercised_at: exercisedAt,
             exercise_type: input.exerciseType,
+            custom_type: emptyToNull(customType),
             duration_minutes: durationMinutes,
             intensity: input.intensity,
             notes: emptyToNull(input.notes),
@@ -480,6 +544,7 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
         petId: input.petId,
         exercisedAt,
         exerciseType: input.exerciseType,
+        customType,
         durationMinutes,
         intensity: input.intensity,
         notes: emptyToUndefined(input.notes),
@@ -501,74 +566,25 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
     [exercises, persistExercises, user?.id]
   );
 
-  const addVetVisit = useCallback(
-    async (input: AddVetVisitInput): Promise<VetVisit> => {
-      if (user?.id && isSupabaseConfigured) {
-        const { data, error } = await supabase
-          .from('vet_visits')
-          .insert({
-            user_id: user.id,
-            pet_id: input.petId,
-            visit_date: input.visitDate,
-            reason: emptyToNull(input.reason),
-            diagnosis: emptyToNull(input.diagnosis),
-            treatments: emptyToNull(input.treatments),
-            next_visit_date: emptyToNull(input.nextVisitDate),
-            cost: input.cost ?? null,
-            notes: emptyToNull(input.notes),
-          })
-          .select('*')
-          .single();
-
-        if (!error && data) {
-          const visit = mapVetRow(data as Record<string, unknown>);
-          await persistVets([visit, ...vetVisits]);
-          return visit;
-        }
-      }
-
-      const visit: VetVisit = {
-        id: localId('vet'),
-        petId: input.petId,
-        visitDate: input.visitDate,
-        reason: emptyToUndefined(input.reason),
-        diagnosis: emptyToUndefined(input.diagnosis),
-        treatments: emptyToUndefined(input.treatments),
-        nextVisitDate: emptyToUndefined(input.nextVisitDate),
-        cost: input.cost,
-        notes: emptyToUndefined(input.notes),
-        createdAt: new Date().toISOString(),
-      };
-      await persistVets([visit, ...vetVisits]);
-      return visit;
-    },
-    [persistVets, user?.id, vetVisits]
-  );
-
-  const removeVetVisit = useCallback(
-    async (id: string) => {
-      if (user?.id && isSupabaseConfigured) {
-        await supabase.from('vet_visits').delete().eq('id', id).eq('user_id', user.id);
-      }
-      await persistVets(vetVisits.filter((v) => v.id !== id));
-    },
-    [persistVets, user?.id, vetVisits]
-  );
-
   const addExpense = useCallback(
     async (input: AddExpenseInput): Promise<Expense> => {
       if (user?.id && isSupabaseConfigured) {
+        const payload: Record<string, unknown> = {
+          user_id: user.id,
+          pet_id: input.petId,
+          category: input.category,
+          title: input.title.trim(),
+          amount: input.amount,
+          expense_date: input.expenseDate,
+          notes: emptyToNull(input.notes),
+        };
+        if (input.vetVisitId) {
+          payload.vet_visit_id = input.vetVisitId;
+        }
+
         const { data, error } = await supabase
           .from('expenses')
-          .insert({
-            user_id: user.id,
-            pet_id: input.petId,
-            category: input.category,
-            title: input.title.trim(),
-            amount: input.amount,
-            expense_date: input.expenseDate,
-            notes: emptyToNull(input.notes),
-          })
+          .insert(payload)
           .select('*')
           .single();
 
@@ -587,9 +603,122 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
         amount: input.amount,
         expenseDate: input.expenseDate,
         notes: emptyToUndefined(input.notes),
+        vetVisitId: input.vetVisitId,
         createdAt: new Date().toISOString(),
       };
       await persistExpenses([expense, ...expenses]);
+      return expense;
+    },
+    [expenses, persistExpenses, user?.id]
+  );
+
+  const addVetVisit = useCallback(
+    async (input: AddVetVisitInput): Promise<VetVisit> => {
+      let visit: VetVisit | null = null;
+
+      if (user?.id && isSupabaseConfigured) {
+        const { data, error } = await supabase
+          .from('vet_visits')
+          .insert({
+            user_id: user.id,
+            pet_id: input.petId,
+            visit_date: input.visitDate,
+            reason: emptyToNull(input.reason),
+            diagnosis: emptyToNull(input.diagnosis),
+            treatments: emptyToNull(input.treatments),
+            next_visit_date: emptyToNull(input.nextVisitDate),
+            cost: input.cost ?? null,
+            notes: emptyToNull(input.notes),
+          })
+          .select('*')
+          .single();
+
+        if (!error && data) {
+          visit = mapVetRow(data as Record<string, unknown>);
+        }
+      }
+
+      if (!visit) {
+        visit = {
+          id: localId('vet'),
+          petId: input.petId,
+          visitDate: input.visitDate,
+          reason: emptyToUndefined(input.reason),
+          diagnosis: emptyToUndefined(input.diagnosis),
+          treatments: emptyToUndefined(input.treatments),
+          nextVisitDate: emptyToUndefined(input.nextVisitDate),
+          cost: input.cost,
+          notes: emptyToUndefined(input.notes),
+          createdAt: new Date().toISOString(),
+        };
+      }
+
+      await persistVets([visit, ...vetVisits]);
+
+      if (input.cost != null && input.cost > 0) {
+        const title = input.reason?.trim()
+          ? `Vet: ${input.reason.trim()}`
+          : 'Vet visit';
+        await addExpense({
+          petId: input.petId,
+          category: 'large',
+          title,
+          amount: Math.round(input.cost * 100) / 100,
+          expenseDate: input.visitDate,
+          notes: input.notes?.trim() || undefined,
+          vetVisitId: visit.id,
+        });
+      }
+
+      return visit;
+    },
+    [addExpense, persistVets, user?.id, vetVisits]
+  );
+
+  const updateExpense = useCallback(
+    async (id: string, input: AddExpenseInput): Promise<Expense> => {
+      const existing = expenses.find((e) => e.id === id);
+
+      if (user?.id && isSupabaseConfigured) {
+        const payload: Record<string, unknown> = {
+          pet_id: input.petId,
+          category: input.category,
+          title: input.title.trim(),
+          amount: input.amount,
+          expense_date: input.expenseDate,
+          notes: emptyToNull(input.notes),
+        };
+        if (input.vetVisitId !== undefined) {
+          payload.vet_visit_id = input.vetVisitId || null;
+        }
+
+        const { data, error } = await supabase
+          .from('expenses')
+          .update(payload)
+          .eq('id', id)
+          .eq('user_id', user.id)
+          .select('*')
+          .single();
+
+        if (!error && data) {
+          const expense = mapExpenseRow(data as Record<string, unknown>);
+          await persistExpenses(expenses.map((e) => (e.id === id ? expense : e)));
+          return expense;
+        }
+      }
+
+      const expense: Expense = {
+        id,
+        petId: input.petId,
+        category: input.category,
+        title: input.title.trim(),
+        amount: input.amount,
+        expenseDate: input.expenseDate,
+        notes: emptyToUndefined(input.notes),
+        vetVisitId: input.vetVisitId ?? existing?.vetVisitId,
+        createdAt: existing?.createdAt ?? new Date().toISOString(),
+      };
+      await persistExpenses(expenses.map((e) => (e.id === id ? expense : e)));
       return expense;
     },
     [expenses, persistExpenses, user?.id]
@@ -603,6 +732,98 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
       await persistExpenses(expenses.filter((e) => e.id !== id));
     },
     [expenses, persistExpenses, user?.id]
+  );
+
+  const updateVetVisit = useCallback(
+    async (id: string, input: AddVetVisitInput): Promise<VetVisit> => {
+      const existing = vetVisits.find((v) => v.id === id);
+      let visit: VetVisit | null = null;
+
+      if (user?.id && isSupabaseConfigured) {
+        const { data, error } = await supabase
+          .from('vet_visits')
+          .update({
+            pet_id: input.petId,
+            visit_date: input.visitDate,
+            reason: emptyToNull(input.reason),
+            diagnosis: emptyToNull(input.diagnosis),
+            treatments: emptyToNull(input.treatments),
+            next_visit_date: emptyToNull(input.nextVisitDate),
+            cost: input.cost ?? null,
+            notes: emptyToNull(input.notes),
+          })
+          .eq('id', id)
+          .eq('user_id', user.id)
+          .select('*')
+          .single();
+
+        if (!error && data) {
+          visit = mapVetRow(data as Record<string, unknown>);
+        }
+      }
+
+      if (!visit) {
+        visit = {
+          id,
+          petId: input.petId,
+          visitDate: input.visitDate,
+          reason: emptyToUndefined(input.reason),
+          diagnosis: emptyToUndefined(input.diagnosis),
+          treatments: emptyToUndefined(input.treatments),
+          nextVisitDate: emptyToUndefined(input.nextVisitDate),
+          cost: input.cost,
+          notes: emptyToUndefined(input.notes),
+          createdAt: existing?.createdAt ?? new Date().toISOString(),
+        };
+      }
+
+      await persistVets(vetVisits.map((v) => (v.id === id ? visit! : v)));
+
+      const linked = expenses.find((e) => e.vetVisitId === id);
+      const title = input.reason?.trim() ? `Vet: ${input.reason.trim()}` : 'Vet visit';
+
+      if (input.cost != null && input.cost > 0) {
+        if (linked) {
+          await updateExpense(linked.id, {
+            petId: input.petId,
+            category: 'large',
+            title,
+            amount: Math.round(input.cost * 100) / 100,
+            expenseDate: input.visitDate,
+            notes: input.notes?.trim() || undefined,
+            vetVisitId: id,
+          });
+        } else {
+          await addExpense({
+            petId: input.petId,
+            category: 'large',
+            title,
+            amount: Math.round(input.cost * 100) / 100,
+            expenseDate: input.visitDate,
+            notes: input.notes?.trim() || undefined,
+            vetVisitId: id,
+          });
+        }
+      } else if (linked) {
+        await removeExpense(linked.id);
+      }
+
+      return visit;
+    },
+    [addExpense, expenses, persistVets, removeExpense, updateExpense, user?.id, vetVisits]
+  );
+
+  const removeVetVisit = useCallback(
+    async (id: string) => {
+      if (user?.id && isSupabaseConfigured) {
+        // Linked expenses cascade when vet_visit_id FK is present; also clear locally.
+        await supabase.from('expenses').delete().eq('vet_visit_id', id).eq('user_id', user.id);
+        await supabase.from('vet_visits').delete().eq('id', id).eq('user_id', user.id);
+      }
+      await persistExpenses(expenses.filter((e) => e.vetVisitId !== id));
+      await persistVets(vetVisits.filter((v) => v.id !== id));
+    },
+    [expenses, persistExpenses, persistVets, user?.id, vetVisits]
   );
 
   const feedingsForPet = useCallback(
@@ -666,12 +887,15 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
       expenses,
       isLoading,
       addFeeding,
+      updateFeeding,
       removeFeeding,
       addExercise,
       removeExercise,
       addVetVisit,
+      updateVetVisit,
       removeVetVisit,
       addExpense,
+      updateExpense,
       removeExpense,
       feedingsForPet,
       feedingsForPetOnDate,
@@ -690,12 +914,15 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
       expenses,
       isLoading,
       addFeeding,
+      updateFeeding,
       removeFeeding,
       addExercise,
       removeExercise,
       addVetVisit,
+      updateVetVisit,
       removeVetVisit,
       addExpense,
+      updateExpense,
       removeExpense,
       feedingsForPet,
       feedingsForPetOnDate,

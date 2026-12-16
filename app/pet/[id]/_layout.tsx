@@ -16,10 +16,7 @@ function PetsBackButton() {
 
   return (
     <Pressable
-      onPress={() => {
-        if (router.canGoBack()) router.back();
-        else router.replace('/');
-      }}
+      onPress={() => router.replace('/')}
       hitSlop={10}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 2, paddingLeft: 4, paddingRight: 8 }}>
       <IconSymbol name="chevron.left" size={22} color={tint} />

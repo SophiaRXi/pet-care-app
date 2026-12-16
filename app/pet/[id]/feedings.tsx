@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -13,6 +14,7 @@ import { DayNavigator } from '@/components/DayNavigator';
 import { FeedingMonthCalendar } from '@/components/FeedingMonthCalendar';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { TimeWheelPicker } from '@/components/TimeWheelPicker';
 import { Dropdown } from '@/components/ui/dropdown';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { Colors } from '@/constants/theme';
@@ -20,13 +22,21 @@ import { useCareLogs } from '@/context/CareLogsContext';
 import type { PetFormInput } from '@/context/PetContext';
 import { useCurrentPet } from '@/hooks/use-current-pet';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { dateIsoFromFedAt, fedAtForDate, localDateIso } from '@/lib/dates';
+import {
+  dateIsoFromFedAt,
+  fedAtForDate,
+  hmTo12h,
+  isValidTimeHm,
+  localDateIso,
+  localTimeHm,
+  timeHmFromIso,
+} from '@/lib/dates';
 import {
   FEEDING_RATING_COLORS,
   FEEDING_RATING_LABELS,
   feedingRatingForDay,
 } from '@/lib/feeding-rating';
-import type { MealType, Pet, SavedTreat } from '@/types';
+import type { FeedingLog, MealType, Pet, SavedTreat } from '@/types';
 
 const ENTRY_OPTIONS: { value: MealType; label: string }[] = [
   { value: 'standard', label: 'Standard meal' },
@@ -83,6 +93,7 @@ export default function PetFeedingsScreen() {
   const {
     feedings,
     addFeeding,
+    updateFeeding,
     removeFeeding,
     feedingsForPetOnDate,
     caloriesForPetOnDate,
@@ -95,7 +106,9 @@ export default function PetFeedingsScreen() {
   const [calories, setCalories] = useState('');
   const [foodNote, setFoodNote] = useState('');
   const [notes, setNotes] = useState('');
+  const [feedTime, setFeedTime] = useState(localTimeHm());
   const [selectedTreatId, setSelectedTreatId] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickDone, setQuickDone] = useState(false);
@@ -103,6 +116,8 @@ export default function PetFeedingsScreen() {
   const [setupCups, setSetupCups] = useState('');
   const [setupCals, setSetupCals] = useState('');
   const [setupSaving, setSetupSaving] = useState(false);
+  const [editingStandard, setEditingStandard] = useState(false);
+  const [showTimeWheel, setShowTimeWheel] = useState(false);
 
   const [newTreatName, setNewTreatName] = useState('');
   const [newTreatCals, setNewTreatCals] = useState('');
@@ -111,6 +126,11 @@ export default function PetFeedingsScreen() {
   const petId = pet?.id ?? '';
   const savedTreats = pet?.savedTreats ?? [];
   const isToday = selectedDate === localDateIso();
+
+  useEffect(() => {
+    if (editingId) return;
+    setFeedTime(selectedDate === localDateIso() ? localTimeHm() : '12:00');
+  }, [selectedDate, editingId]);
 
   const dayLogs = useMemo(
     () => (petId ? feedingsForPetOnDate(petId, selectedDate) : []),
@@ -182,13 +202,50 @@ export default function PetFeedingsScreen() {
     );
   }
 
+  const resetForm = () => {
+    setAmountCups('');
+    setCalories('');
+    setFoodNote('');
+    setNotes('');
+    setEditingId(null);
+    setFeedTime(selectedDate === localDateIso() ? localTimeHm() : '12:00');
+  };
+
+  const startEdit = (log: FeedingLog) => {
+    setEditingId(log.id);
+    setSelectedDate(dateIsoFromFedAt(log.fedAt));
+    setFeedTime(timeHmFromIso(log.fedAt));
+    setEntryType(log.mealType);
+    setAmountCups(log.amountCups != null ? String(log.amountCups) : '');
+    setCalories(log.calories != null ? String(log.calories) : '');
+    setFoodNote(log.foodNote ?? '');
+    setNotes(log.notes ?? '');
+    if (log.mealType === 'treat' && log.treatName) {
+      const match = savedTreats.find((t) => t.name === log.treatName);
+      setSelectedTreatId(match?.id ?? '');
+    }
+  };
+
   const logForSelectedDay = async (
     payload: Omit<Parameters<typeof addFeeding>[0], 'petId' | 'fedAt'>
   ) => {
+    if (!isValidTimeHm(feedTime)) {
+      notify('Invalid time', 'Use HH:MM for feeding time (e.g. 08:30).');
+      throw new Error('invalid-time');
+    }
+    const fedAt = fedAtForDate(selectedDate, feedTime);
+    if (editingId) {
+      await updateFeeding(editingId, {
+        ...payload,
+        petId: pet.id,
+        fedAt,
+      });
+      return;
+    }
     await addFeeding({
       ...payload,
       petId: pet.id,
-      fedAt: fedAtForDate(selectedDate),
+      fedAt,
     });
   };
 
@@ -207,6 +264,16 @@ export default function PetFeedingsScreen() {
     } finally {
       setQuickBusy(false);
     }
+  };
+
+  const openEditStandard = () => {
+    setSetupCups(
+      pet.defaultServingCups != null ? String(pet.defaultServingCups) : ''
+    );
+    setSetupCals(
+      pet.defaultServingCalories != null ? String(pet.defaultServingCalories) : ''
+    );
+    setEditingStandard(true);
   };
 
   const handleSaveStandard = async () => {
@@ -231,10 +298,16 @@ export default function PetFeedingsScreen() {
       );
       setSetupCups('');
       setSetupCals('');
+      setEditingStandard(false);
     } finally {
       setSetupSaving(false);
     }
   };
+
+  const feedTimeLabel = (() => {
+    const { hour, minute, period } = hmTo12h(feedTime);
+    return `${hour}:${String(minute).padStart(2, '0')} ${period}`;
+  })();
 
   const handleSaveTreat = async () => {
     const name = newTreatName.trim();
@@ -284,8 +357,9 @@ export default function PetFeedingsScreen() {
           foodNote: foodNote.trim() || undefined,
           notes: notes.trim() || undefined,
         });
-        setFoodNote('');
-        setNotes('');
+        resetForm();
+      } catch {
+        /* validation already notified */
       } finally {
         setSaving(false);
       }
@@ -306,8 +380,9 @@ export default function PetFeedingsScreen() {
           foodNote: foodNote.trim() || undefined,
           notes: notes.trim() || undefined,
         });
-        setFoodNote('');
-        setNotes('');
+        resetForm();
+      } catch {
+        /* validation already notified */
       } finally {
         setSaving(false);
       }
@@ -334,10 +409,9 @@ export default function PetFeedingsScreen() {
         foodNote: foodNote.trim() || undefined,
         notes: notes.trim() || undefined,
       });
-      setAmountCups('');
-      setCalories('');
-      setFoodNote('');
-      setNotes('');
+      resetForm();
+    } catch {
+      /* validation already notified */
     } finally {
       setSaving(false);
     }
@@ -413,44 +487,60 @@ export default function PetFeedingsScreen() {
             <ThemedText style={styles.summaryMeta}>No log yet</ThemedText>
           )}
         </View>
-        <ThemedText style={styles.summaryBig}>
-          {dayCals}
-          {target > 0 ? ` / ${target}` : ''} kcal
-        </ThemedText>
-        <ThemedText style={styles.summaryMeta}>
-          {dayLogs.length} feeding{dayLogs.length === 1 ? '' : 's'} logged
-          {!isToday ? ' · backdated OK' : ''}
-        </ThemedText>
+        <View style={styles.summaryTotalRow}>
+          <View style={styles.summaryTotalText}>
+            <ThemedText style={styles.summaryBig}>
+              {dayCals}
+              {target > 0 ? ` / ${target}` : ''} kcal
+            </ThemedText>
+            <ThemedText style={styles.summaryMeta}>
+              {dayLogs.length} feeding{dayLogs.length === 1 ? '' : 's'} logged
+              {!isToday ? ' · backdated OK' : ''}
+            </ThemedText>
+          </View>
+          {hasStandard ? (
+            <Pressable onPress={openEditStandard} hitSlop={8} style={styles.editStandardLink}>
+              <ThemedText type="defaultSemiBold" style={{ color: tint, fontSize: 13 }}>
+                Edit standard serving
+              </ThemedText>
+            </Pressable>
+          ) : null}
+        </View>
+        {hasStandard ? (
+          <Pressable
+            onPress={() => void handleQuickFeed()}
+            disabled={quickBusy}
+            style={[
+              styles.quickBtn,
+              styles.summaryFeedBtn,
+              {
+                backgroundColor: quickDone ? '#27ae60' : tint,
+                opacity: quickBusy ? 0.7 : 1,
+              },
+            ]}>
+            <ThemedText style={styles.quickBtnText}>
+              {quickDone
+                ? 'Logged!'
+                : `Feed standard · ${pet.defaultServingCups} cups`}
+            </ThemedText>
+            {!quickDone && standardCals != null ? (
+              <ThemedText style={styles.quickBtnSub}>
+                ~{standardCals} kcal
+                {!isToday ? ` · for ${selectedDate}` : ''}
+              </ThemedText>
+            ) : null}
+          </Pressable>
+        ) : null}
       </ThemedView>
 
-      {hasStandard ? (
-        <Pressable
-          onPress={() => void handleQuickFeed()}
-          disabled={quickBusy}
-          style={[
-            styles.quickBtn,
-            {
-              backgroundColor: quickDone ? '#27ae60' : tint,
-              opacity: quickBusy ? 0.7 : 1,
-            },
-          ]}>
-          <ThemedText style={styles.quickBtnText}>
-            {quickDone
-              ? 'Logged!'
-              : `Standard meal · ${pet.defaultServingCups} cups`}
-          </ThemedText>
-          {!quickDone && standardCals != null ? (
-            <ThemedText style={styles.quickBtnSub}>
-              ~{standardCals} kcal
-              {!isToday ? ` · for ${selectedDate}` : ''}
-            </ThemedText>
-          ) : null}
-        </Pressable>
-      ) : (
+      {!hasStandard || editingStandard ? (
         <ThemedView style={styles.setupCard}>
-          <ThemedText type="subtitle">Set standard meal</ThemedText>
+          <ThemedText type="subtitle">
+            {editingStandard ? 'Edit standard meal' : 'Set standard meal'}
+          </ThemedText>
           <ThemedText style={styles.setupHint}>
-            One usual portion — tap once later to log it.
+            One usual portion — tap once later to log it. Saved to this pet so it
+            stays after refresh.
           </ThemedText>
           <ThemedText style={styles.label}>Cups</ThemedText>
           <TextInput
@@ -470,21 +560,87 @@ export default function PetFeedingsScreen() {
             onChangeText={setSetupCals}
             keyboardType="number-pad"
           />
-          <Pressable
-            onPress={() => void handleSaveStandard()}
-            disabled={setupSaving}
-            style={[styles.primaryBtn, { backgroundColor: tint, opacity: setupSaving ? 0.6 : 1 }]}>
-            <ThemedText style={styles.primaryBtnText}>
-              {setupSaving ? 'Saving…' : 'Save standard meal'}
-            </ThemedText>
-          </Pressable>
+          <View style={styles.formActions}>
+            {editingStandard ? (
+              <Pressable
+                onPress={() => {
+                  setEditingStandard(false);
+                  setSetupCups('');
+                  setSetupCals('');
+                }}
+                style={[styles.secondaryBtn, { borderColor: inputBorder }]}>
+                <ThemedText type="defaultSemiBold">Cancel</ThemedText>
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={() => void handleSaveStandard()}
+              disabled={setupSaving}
+              style={[
+                styles.primaryBtn,
+                styles.flexBtn,
+                { backgroundColor: tint, opacity: setupSaving ? 0.6 : 1 },
+              ]}>
+              <ThemedText style={styles.primaryBtnText}>
+                {setupSaving
+                  ? 'Saving…'
+                  : editingStandard
+                    ? 'Save changes'
+                    : 'Save standard meal'}
+              </ThemedText>
+            </Pressable>
+          </View>
         </ThemedView>
-      )}
+      ) : null}
 
       <ThemedView style={styles.formCard}>
         <ThemedText type="subtitle" style={styles.formTitle}>
-          Log a feeding{!isToday ? ` for ${selectedDate}` : ''}
+          {editingId
+            ? 'Edit feeding'
+            : `Log a feeding${!isToday ? ` for ${selectedDate}` : ''}`}
         </ThemedText>
+
+        <ThemedText style={styles.label}>Time</ThemedText>
+        <Pressable
+          onPress={() => setShowTimeWheel(true)}
+          style={[
+            styles.timeRow,
+            { backgroundColor: inputBg, borderColor: inputBorder },
+          ]}>
+          <ThemedText type="defaultSemiBold" style={styles.timeValue}>
+            {feedTimeLabel}
+          </ThemedText>
+        </Pressable>
+        <ThemedText style={styles.hint}>
+          Defaults to now for today. Tap the time to adjust.
+        </ThemedText>
+
+        <Modal
+          visible={showTimeWheel}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowTimeWheel(false)}>
+          <Pressable
+            style={styles.timeBackdrop}
+            onPress={() => setShowTimeWheel(false)}>
+            <Pressable
+              style={[
+                styles.timeSheet,
+                {
+                  backgroundColor: Colors[colorScheme ?? 'light'].backgroundElevated,
+                  borderColor: inputBorder,
+                },
+              ]}
+              onPress={(e) => e.stopPropagation?.()}>
+              <ThemedText type="defaultSemiBold" style={styles.timeSheetLabel}>
+                {feedTimeLabel}
+              </ThemedText>
+              <TimeWheelPicker value={feedTime} onChange={setFeedTime} />
+              <ThemedText style={[styles.hint, { marginTop: 10, marginBottom: 0 }]}>
+                Scroll to set · tap outside to close
+              </ThemedText>
+            </Pressable>
+          </Pressable>
+        </Modal>
 
         <ThemedText style={styles.label}>Type</ThemedText>
         <Dropdown
@@ -558,14 +714,33 @@ export default function PetFeedingsScreen() {
           multiline
         />
 
-        <Pressable
-          onPress={() => void handleLog()}
-          disabled={saving}
-          style={[styles.primaryBtn, { backgroundColor: tint, opacity: saving ? 0.6 : 1 }]}>
-          <ThemedText style={styles.primaryBtnText}>
-            {saving ? 'Saving…' : isToday ? 'Log feeding' : 'Add to this day'}
-          </ThemedText>
-        </Pressable>
+        <View style={styles.formActions}>
+          {editingId ? (
+            <Pressable
+              onPress={resetForm}
+              style={[styles.secondaryBtn, { borderColor: inputBorder }]}>
+              <ThemedText type="defaultSemiBold">Cancel</ThemedText>
+            </Pressable>
+          ) : null}
+          <Pressable
+            onPress={() => void handleLog()}
+            disabled={saving}
+            style={[
+              styles.primaryBtn,
+              styles.flexBtn,
+              { backgroundColor: tint, opacity: saving ? 0.6 : 1 },
+            ]}>
+            <ThemedText style={styles.primaryBtnText}>
+              {saving
+                ? 'Saving…'
+                : editingId
+                  ? 'Save changes'
+                  : isToday
+                    ? 'Log feeding'
+                    : 'Add to this day'}
+            </ThemedText>
+          </Pressable>
+        </View>
       </ThemedView>
 
       <ThemedView style={styles.formCard}>
@@ -639,9 +814,14 @@ export default function PetFeedingsScreen() {
               ) : null}
               {log.notes ? <ThemedText style={styles.logNotes}>{log.notes}</ThemedText> : null}
             </View>
-            <Pressable onPress={() => confirmRemove(log.id)} hitSlop={8}>
-              <IconSymbol name="trash" size={22} color="#c0392b" />
-            </Pressable>
+            <View style={styles.logActions}>
+              <Pressable onPress={() => startEdit(log)} hitSlop={8}>
+                <IconSymbol name="pencil" size={22} color={tint} />
+              </Pressable>
+              <Pressable onPress={() => confirmRemove(log.id)} hitSlop={8}>
+                <IconSymbol name="trash" size={22} color="#c0392b" />
+              </Pressable>
+            </View>
           </ThemedView>
         ))
       )}
@@ -676,8 +856,56 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  summaryBig: { fontSize: 26, fontWeight: '700', marginTop: 4 },
+  summaryTotalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginTop: 2,
+  },
+  summaryTotalText: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  summaryBig: { fontSize: 26, fontWeight: '700' },
   summaryMeta: { opacity: 0.7, fontSize: 14 },
+  editStandardLink: {
+    flexShrink: 0,
+    maxWidth: '42%',
+  },
+  summaryFeedBtn: {
+    marginTop: 14,
+    marginBottom: 0,
+  },
+  timeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    minHeight: 48,
+  },
+  timeValue: {
+    fontSize: 17,
+  },
+  timeBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.4)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  timeSheet: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 16,
+  },
+  timeSheetLabel: {
+    fontSize: 18,
+    textAlign: 'center',
+    marginBottom: 12,
+  },
   quickBtn: {
     paddingVertical: 20,
     paddingHorizontal: 16,
@@ -711,13 +939,24 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   multiline: { minHeight: 72, textAlignVertical: 'top' },
+  formActions: { flexDirection: 'row', gap: 10, marginTop: 20 },
+  secondaryBtn: {
+    paddingVertical: 16,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   primaryBtn: {
     marginTop: 20,
     paddingVertical: 16,
     borderRadius: 12,
     alignItems: 'center',
   },
+  flexBtn: { flex: 1, marginTop: 0 },
   primaryBtnText: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  logActions: { flexDirection: 'row', gap: 12, paddingTop: 2 },
   treatList: { marginTop: 14, gap: 6 },
   treatChip: {
     fontSize: 14,

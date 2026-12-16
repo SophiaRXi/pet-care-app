@@ -6,6 +6,7 @@ create table if not exists public.exercise_logs (
   pet_id uuid not null references public.pets(id) on delete cascade,
   exercised_at timestamptz not null default now(),
   exercise_type text not null default 'walk',
+  custom_type text,
   duration_minutes integer not null,
   intensity text not null default 'moderate',
   notes text,

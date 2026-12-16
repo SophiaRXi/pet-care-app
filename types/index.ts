@@ -114,6 +114,8 @@ export interface ExerciseLog {
   /** When the exercise happened (ISO datetime) */
   exercisedAt: string;
   exerciseType: ExerciseType;
+  /** Label when exerciseType is "other" */
+  customType?: string;
   /** Duration in minutes */
   durationMinutes: number;
   intensity: ExerciseIntensity;
@@ -169,5 +171,7 @@ export interface Expense {
   /** Local calendar day YYYY-MM-DD */
   expenseDate: string;
   notes?: string;
+  /** When set, this expense was created from a vet visit cost */
+  vetVisitId?: string;
   createdAt: string;
 }

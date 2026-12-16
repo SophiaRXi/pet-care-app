@@ -33,6 +33,7 @@ const MAPPING: Partial<Record<string, ComponentProps<typeof MaterialIcons>['name
   'pawprint.fill': 'pets',
   'ellipsis': 'more-horiz',
   'figure.walk': 'directions-walk',
+  'pencil': 'edit',
 };
 
 /**
