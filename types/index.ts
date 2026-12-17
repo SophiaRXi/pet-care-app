@@ -175,3 +175,24 @@ export interface Expense {
   vetVisitId?: string;
   createdAt: string;
 }
+
+/** A reusable care activity the user named themselves (bath, grooming, tank clean…). */
+export interface CareTask {
+  id: string;
+  petId: string;
+  name: string;
+  createdAt: string;
+}
+
+/** One time a care activity was done. Title is kept even if the saved activity is renamed or removed. */
+export interface CareLog {
+  id: string;
+  petId: string;
+  /** Saved activity this entry was logged under, when it still exists */
+  taskId?: string;
+  title: string;
+  /** When it happened (ISO datetime) */
+  doneAt: string;
+  notes?: string;
+  createdAt: string;
+}

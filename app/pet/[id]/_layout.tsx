@@ -77,6 +77,14 @@ export default function PetTabsLayout() {
           }}
         />
         <Tabs.Screen
+          name="care"
+          initialParams={tabParams}
+          options={{
+            title: 'Care',
+            tabBarIcon: ({ color }) => <IconSymbol size={24} name="sparkles" color={color} />,
+          }}
+        />
+        <Tabs.Screen
           name="vet"
           initialParams={tabParams}
           options={{

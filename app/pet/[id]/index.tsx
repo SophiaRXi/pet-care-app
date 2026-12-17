@@ -71,6 +71,7 @@ export default function PetInfoScreen() {
     feedingsForPet,
     exercisesForPet,
     vetVisitsForPet,
+    careLogsForPet,
     addFeeding,
     minutesForPetOnDate,
   } = useCareLogs();
@@ -113,6 +114,7 @@ export default function PetInfoScreen() {
   const feedingCount = feedingsForPet(pet.id).length;
   const exerciseCount = exercisesForPet(pet.id).length;
   const visitCount = vetVisitsForPet(pet.id).length;
+  const careCount = careLogsForPet(pet.id).length;
   const hasStandard = pet.defaultServingCups != null && pet.defaultServingCups > 0;
   const standardCals =
     pet.defaultServingCalories ??
@@ -217,7 +219,8 @@ export default function PetInfoScreen() {
           </ThemedText>
           <ThemedText style={styles.snapshotMeta}>
             {feedingCount} feeding{feedingCount === 1 ? '' : 's'} · {exerciseCount} exercise
-            {exerciseCount === 1 ? '' : 's'} · {visitCount} vet visit
+            {exerciseCount === 1 ? '' : 's'} · {careCount} care log
+            {careCount === 1 ? '' : 's'} · {visitCount} vet visit
             {visitCount === 1 ? '' : 's'}
           </ThemedText>
         </ThemedView>

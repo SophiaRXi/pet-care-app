@@ -34,6 +34,7 @@ const MAPPING: Partial<Record<string, ComponentProps<typeof MaterialIcons>['name
   'ellipsis': 'more-horiz',
   'figure.walk': 'directions-walk',
   'pencil': 'edit',
+  sparkles: 'auto-awesome',
 };
 
 /**

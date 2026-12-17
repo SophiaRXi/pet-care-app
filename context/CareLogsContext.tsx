@@ -12,6 +12,8 @@ import { localDateIso } from '@/lib/dates';
 import { storageGetItem, storageSetItem } from '@/lib/storage';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import type {
+  CareLog,
+  CareTask,
   ExerciseIntensity,
   ExerciseLog,
   ExerciseType,
@@ -26,6 +28,8 @@ const FEEDINGS_KEY = '@pet-care-app:feeding-logs';
 const EXERCISES_KEY = '@pet-care-app:exercise-logs';
 const VETS_KEY = '@pet-care-app:vet-visits';
 const EXPENSES_KEY = '@pet-care-app:expenses';
+const CARE_TASKS_KEY = '@pet-care-app:care-tasks';
+const CARE_LOGS_KEY = '@pet-care-app:care-logs';
 
 function storageKey(base: string, userId: string | null) {
   return userId ? `${base}:${userId}` : base;
@@ -86,6 +90,19 @@ export type AddExpenseInput = {
   notes?: string;
   vetVisitId?: string;
 };
+
+export type AddCareLogInput = {
+  petId: string;
+  title: string;
+  taskId?: string;
+  doneAt?: string;
+  notes?: string;
+};
+
+function findCareTaskByName(tasks: CareTask[], petId: string, name: string) {
+  const key = name.trim().toLowerCase();
+  return tasks.find((t) => t.petId === petId && t.name.trim().toLowerCase() === key);
+}
 
 function normalizeMealType(value: unknown): MealType {
   if (value === 'standard' || value === 'treat' || value === 'custom') return value;
@@ -174,11 +191,34 @@ function mapExpenseRow(row: Record<string, unknown>): Expense {
   };
 }
 
+function mapCareTaskRow(row: Record<string, unknown>): CareTask {
+  return {
+    id: row.id as string,
+    petId: row.pet_id as string,
+    name: (row.name as string) ?? '',
+    createdAt: row.created_at as string,
+  };
+}
+
+function mapCareLogRow(row: Record<string, unknown>): CareLog {
+  return {
+    id: row.id as string,
+    petId: row.pet_id as string,
+    taskId: emptyToUndefined(row.task_id as string | null),
+    title: (row.title as string) ?? '',
+    doneAt: row.done_at as string,
+    notes: emptyToUndefined(row.notes as string | null),
+    createdAt: row.created_at as string,
+  };
+}
+
 interface CareLogsContextValue {
   feedings: FeedingLog[];
   exercises: ExerciseLog[];
   vetVisits: VetVisit[];
   expenses: Expense[];
+  careTasks: CareTask[];
+  careLogs: CareLog[];
   isLoading: boolean;
   addFeeding: (input: AddFeedingInput) => Promise<FeedingLog>;
   updateFeeding: (id: string, input: AddFeedingInput) => Promise<FeedingLog>;
@@ -191,6 +231,15 @@ interface CareLogsContextValue {
   addExpense: (input: AddExpenseInput) => Promise<Expense>;
   updateExpense: (id: string, input: AddExpenseInput) => Promise<Expense>;
   removeExpense: (id: string) => Promise<void>;
+  addCareTask: (petId: string, name: string) => Promise<CareTask | null>;
+  renameCareTask: (id: string, name: string) => Promise<'ok' | 'duplicate' | 'empty'>;
+  removeCareTask: (id: string) => Promise<void>;
+  addCareLog: (input: AddCareLogInput) => Promise<CareLog>;
+  updateCareLog: (id: string, input: AddCareLogInput) => Promise<CareLog>;
+  removeCareLog: (id: string) => Promise<void>;
+  careTasksForPet: (petId: string) => CareTask[];
+  careLogsForPet: (petId: string) => CareLog[];
+  careLogsForPetOnDate: (petId: string, dateIso: string) => CareLog[];
   feedingsForPet: (petId: string) => FeedingLog[];
   feedingsForPetOnDate: (petId: string, dateIso: string) => FeedingLog[];
   caloriesForPetOnDate: (petId: string, dateIso: string) => number;
@@ -210,6 +259,8 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
   const [exercises, setExercises] = useState<ExerciseLog[]>([]);
   const [vetVisits, setVetVisits] = useState<VetVisit[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [careTasks, setCareTasks] = useState<CareTask[]>([]);
+  const [careLogs, setCareLogs] = useState<CareLog[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -223,9 +274,11 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
         const exKey = storageKey(EXERCISES_KEY, user?.id ?? null);
         const vetKey = storageKey(VETS_KEY, user?.id ?? null);
         const expKey = storageKey(EXPENSES_KEY, user?.id ?? null);
+        const careTaskKey = storageKey(CARE_TASKS_KEY, user?.id ?? null);
+        const careLogKey = storageKey(CARE_LOGS_KEY, user?.id ?? null);
 
         if (user?.id && isSupabaseConfigured) {
-          const [feedRes, exRes, vetRes, expRes] = await Promise.all([
+          const [feedRes, exRes, vetRes, expRes, careTaskRes, careLogRes] = await Promise.all([
             supabase
               .from('feeding_logs')
               .select('*')
@@ -246,6 +299,16 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
               .select('*')
               .eq('user_id', user.id)
               .order('expense_date', { ascending: false }),
+            supabase
+              .from('care_tasks')
+              .select('*')
+              .eq('user_id', user.id)
+              .order('created_at', { ascending: false }),
+            supabase
+              .from('care_logs')
+              .select('*')
+              .eq('user_id', user.id)
+              .order('done_at', { ascending: false }),
           ]);
 
           if (!feedRes.error && feedRes.data) {
@@ -315,14 +378,50 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
               }
             }
           }
+
+          if (!careTaskRes.error && careTaskRes.data) {
+            const mapped = careTaskRes.data.map((r) => mapCareTaskRow(r as Record<string, unknown>));
+            if (!cancelled) {
+              setCareTasks(mapped);
+              await storageSetItem(careTaskKey, JSON.stringify(mapped));
+            }
+          } else {
+            const raw = await storageGetItem(careTaskKey);
+            if (!cancelled && raw) {
+              try {
+                setCareTasks(JSON.parse(raw) as CareTask[]);
+              } catch {
+                setCareTasks([]);
+              }
+            }
+          }
+
+          if (!careLogRes.error && careLogRes.data) {
+            const mapped = careLogRes.data.map((r) => mapCareLogRow(r as Record<string, unknown>));
+            if (!cancelled) {
+              setCareLogs(mapped);
+              await storageSetItem(careLogKey, JSON.stringify(mapped));
+            }
+          } else {
+            const raw = await storageGetItem(careLogKey);
+            if (!cancelled && raw) {
+              try {
+                setCareLogs(JSON.parse(raw) as CareLog[]);
+              } catch {
+                setCareLogs([]);
+              }
+            }
+          }
           return;
         }
 
-        const [feedRaw, exRaw, vetRaw, expRaw] = await Promise.all([
+        const [feedRaw, exRaw, vetRaw, expRaw, careTaskRaw, careLogRaw] = await Promise.all([
           storageGetItem(feedKey),
           storageGetItem(exKey),
           storageGetItem(vetKey),
           storageGetItem(expKey),
+          storageGetItem(careTaskKey),
+          storageGetItem(careLogKey),
         ]);
         if (!cancelled) {
           try {
@@ -345,6 +444,16 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
           } catch {
             setExpenses([]);
           }
+          try {
+            setCareTasks(careTaskRaw ? (JSON.parse(careTaskRaw) as CareTask[]) : []);
+          } catch {
+            setCareTasks([]);
+          }
+          try {
+            setCareLogs(careLogRaw ? (JSON.parse(careLogRaw) as CareLog[]) : []);
+          } catch {
+            setCareLogs([]);
+          }
         }
       } catch {
         if (!cancelled) {
@@ -352,6 +461,8 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
           setExercises([]);
           setVetVisits([]);
           setExpenses([]);
+          setCareTasks([]);
+          setCareLogs([]);
         }
       } finally {
         if (!cancelled) setIsLoading(false);
@@ -392,6 +503,49 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
     async (next: Expense[]) => {
       setExpenses(next);
       await storageSetItem(storageKey(EXPENSES_KEY, user?.id ?? null), JSON.stringify(next));
+    },
+    [user?.id]
+  );
+
+  const persistCareTasks = useCallback(
+    async (next: CareTask[]) => {
+      setCareTasks(next);
+      await storageSetItem(storageKey(CARE_TASKS_KEY, user?.id ?? null), JSON.stringify(next));
+    },
+    [user?.id]
+  );
+
+  const persistCareLogs = useCallback(
+    async (next: CareLog[]) => {
+      setCareLogs(next);
+      await storageSetItem(storageKey(CARE_LOGS_KEY, user?.id ?? null), JSON.stringify(next));
+    },
+    [user?.id]
+  );
+
+  const createCareTask = useCallback(
+    async (petId: string, name: string): Promise<CareTask> => {
+      const trimmed = name.trim();
+      if (user?.id && isSupabaseConfigured) {
+        const { data, error } = await supabase
+          .from('care_tasks')
+          .insert({
+            user_id: user.id,
+            pet_id: petId,
+            name: trimmed,
+          })
+          .select('*')
+          .single();
+        if (!error && data) {
+          return mapCareTaskRow(data as Record<string, unknown>);
+        }
+      }
+      return {
+        id: localId('caretask'),
+        petId,
+        name: trimmed,
+        createdAt: new Date().toISOString(),
+      };
     },
     [user?.id]
   );
@@ -826,6 +980,207 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
     [expenses, persistExpenses, persistVets, user?.id, vetVisits]
   );
 
+  const addCareTask = useCallback(
+    async (petId: string, name: string): Promise<CareTask | null> => {
+      const trimmed = name.trim();
+      if (!trimmed) return null;
+      const existing = findCareTaskByName(careTasks, petId, trimmed);
+      if (existing) return existing;
+      const task = await createCareTask(petId, trimmed);
+      await persistCareTasks([task, ...careTasks]);
+      return task;
+    },
+    [careTasks, createCareTask, persistCareTasks]
+  );
+
+  const renameCareTask = useCallback(
+    async (id: string, name: string): Promise<'ok' | 'duplicate' | 'empty'> => {
+      const trimmed = name.trim();
+      if (!trimmed) return 'empty';
+      const existing = careTasks.find((t) => t.id === id);
+      if (!existing) return 'empty';
+      const duplicate = careTasks.find(
+        (t) =>
+          t.id !== id &&
+          t.petId === existing.petId &&
+          t.name.trim().toLowerCase() === trimmed.toLowerCase()
+      );
+      if (duplicate) return 'duplicate';
+
+      if (user?.id && isSupabaseConfigured) {
+        await supabase
+          .from('care_tasks')
+          .update({ name: trimmed })
+          .eq('id', id)
+          .eq('user_id', user.id);
+        await supabase
+          .from('care_logs')
+          .update({ title: trimmed })
+          .eq('task_id', id)
+          .eq('user_id', user.id);
+      }
+
+      await persistCareTasks(careTasks.map((t) => (t.id === id ? { ...t, name: trimmed } : t)));
+      await persistCareLogs(
+        careLogs.map((log) => (log.taskId === id ? { ...log, title: trimmed } : log))
+      );
+      return 'ok';
+    },
+    [careLogs, careTasks, persistCareLogs, persistCareTasks, user?.id]
+  );
+
+  const removeCareTask = useCallback(
+    async (id: string) => {
+      if (user?.id && isSupabaseConfigured) {
+        await supabase.from('care_tasks').delete().eq('id', id).eq('user_id', user.id);
+      }
+      await persistCareTasks(careTasks.filter((t) => t.id !== id));
+      await persistCareLogs(
+        careLogs.map((log) => (log.taskId === id ? { ...log, taskId: undefined } : log))
+      );
+    },
+    [careLogs, careTasks, persistCareLogs, persistCareTasks, user?.id]
+  );
+
+  const ensureCareTask = useCallback(
+    async (petId: string, title: string, preferredId?: string) => {
+      const named = findCareTaskByName(careTasks, petId, title);
+      if (named) {
+        return { tasks: careTasks, taskId: named.id, title: named.name };
+      }
+      const current = preferredId
+        ? careTasks.find((t) => t.id === preferredId && t.petId === petId)
+        : undefined;
+      if (current && current.name.trim().toLowerCase() === title.trim().toLowerCase()) {
+        return { tasks: careTasks, taskId: current.id, title: current.name };
+      }
+      const task = await createCareTask(petId, title);
+      const tasks = [task, ...careTasks.filter((t) => t.id !== task.id)];
+      await persistCareTasks(tasks);
+      return { tasks, taskId: task.id, title: task.name };
+    },
+    [careTasks, createCareTask, persistCareTasks]
+  );
+
+  const addCareLog = useCallback(
+    async (input: AddCareLogInput): Promise<CareLog> => {
+      const doneAt = input.doneAt ?? new Date().toISOString();
+      const ensured = await ensureCareTask(input.petId, input.title, input.taskId);
+
+      if (user?.id && isSupabaseConfigured) {
+        const { data, error } = await supabase
+          .from('care_logs')
+          .insert({
+            user_id: user.id,
+            pet_id: input.petId,
+            task_id: ensured.taskId,
+            title: ensured.title,
+            done_at: doneAt,
+            notes: emptyToNull(input.notes),
+          })
+          .select('*')
+          .single();
+
+        if (!error && data) {
+          const log = mapCareLogRow(data as Record<string, unknown>);
+          await persistCareLogs([log, ...careLogs]);
+          return log;
+        }
+      }
+
+      const log: CareLog = {
+        id: localId('care'),
+        petId: input.petId,
+        taskId: ensured.taskId,
+        title: ensured.title,
+        doneAt,
+        notes: emptyToUndefined(input.notes),
+        createdAt: new Date().toISOString(),
+      };
+      await persistCareLogs([log, ...careLogs]);
+      return log;
+    },
+    [careLogs, ensureCareTask, persistCareLogs, user?.id]
+  );
+
+  const updateCareLog = useCallback(
+    async (id: string, input: AddCareLogInput): Promise<CareLog> => {
+      const existing = careLogs.find((log) => log.id === id);
+      const doneAt = input.doneAt ?? existing?.doneAt ?? new Date().toISOString();
+      const ensured = await ensureCareTask(
+        input.petId,
+        input.title,
+        input.taskId ?? existing?.taskId
+      );
+
+      if (user?.id && isSupabaseConfigured) {
+        const { data, error } = await supabase
+          .from('care_logs')
+          .update({
+            pet_id: input.petId,
+            task_id: ensured.taskId,
+            title: ensured.title,
+            done_at: doneAt,
+            notes: emptyToNull(input.notes),
+          })
+          .eq('id', id)
+          .eq('user_id', user.id)
+          .select('*')
+          .single();
+
+        if (!error && data) {
+          const log = mapCareLogRow(data as Record<string, unknown>);
+          await persistCareLogs(careLogs.map((item) => (item.id === id ? log : item)));
+          return log;
+        }
+      }
+
+      const log: CareLog = {
+        id,
+        petId: input.petId,
+        taskId: ensured.taskId,
+        title: ensured.title,
+        doneAt,
+        notes: emptyToUndefined(input.notes),
+        createdAt: existing?.createdAt ?? new Date().toISOString(),
+      };
+      await persistCareLogs(careLogs.map((item) => (item.id === id ? log : item)));
+      return log;
+    },
+    [careLogs, ensureCareTask, persistCareLogs, user?.id]
+  );
+
+  const removeCareLog = useCallback(
+    async (id: string) => {
+      if (user?.id && isSupabaseConfigured) {
+        await supabase.from('care_logs').delete().eq('id', id).eq('user_id', user.id);
+      }
+      await persistCareLogs(careLogs.filter((log) => log.id !== id));
+    },
+    [careLogs, persistCareLogs, user?.id]
+  );
+
+  const careTasksForPet = useCallback(
+    (petId: string) =>
+      careTasks
+        .filter((t) => t.petId === petId)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [careTasks]
+  );
+
+  const careLogsForPet = useCallback(
+    (petId: string) => careLogs.filter((log) => log.petId === petId),
+    [careLogs]
+  );
+
+  const careLogsForPetOnDate = useCallback(
+    (petId: string, dateIso: string) =>
+      careLogs
+        .filter((log) => log.petId === petId && localDateIso(new Date(log.doneAt)) === dateIso)
+        .sort((a, b) => b.doneAt.localeCompare(a.doneAt)),
+    [careLogs]
+  );
+
   const feedingsForPet = useCallback(
     (petId: string) => feedings.filter((f) => f.petId === petId),
     [feedings]
@@ -885,6 +1240,8 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
       exercises,
       vetVisits,
       expenses,
+      careTasks,
+      careLogs,
       isLoading,
       addFeeding,
       updateFeeding,
@@ -897,6 +1254,15 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
       addExpense,
       updateExpense,
       removeExpense,
+      addCareTask,
+      renameCareTask,
+      removeCareTask,
+      addCareLog,
+      updateCareLog,
+      removeCareLog,
+      careTasksForPet,
+      careLogsForPet,
+      careLogsForPetOnDate,
       feedingsForPet,
       feedingsForPetOnDate,
       caloriesForPetOnDate,
@@ -912,6 +1278,8 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
       exercises,
       vetVisits,
       expenses,
+      careTasks,
+      careLogs,
       isLoading,
       addFeeding,
       updateFeeding,
@@ -924,6 +1292,15 @@ export function CareLogsProvider({ children }: { children: React.ReactNode }) {
       addExpense,
       updateExpense,
       removeExpense,
+      addCareTask,
+      renameCareTask,
+      removeCareTask,
+      addCareLog,
+      updateCareLog,
+      removeCareLog,
+      careTasksForPet,
+      careLogsForPet,
+      careLogsForPetOnDate,
       feedingsForPet,
       feedingsForPetOnDate,
       caloriesForPetOnDate,
